@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useRoute } from 'wouter';
 import { api } from '../api.ts';
 import { useStore, status, toast, prefs } from '../store.ts';
 import type { KodiTv, Settings, TaskStatus } from '../types.ts';
+import type { TvIconChoice } from '../tvs.ts';
+import { TvIcon } from './TvIcon.tsx';
 import { LangSwitch } from './Detail.tsx';
-import { IconRefresh, IconTv } from './icons.tsx';
+import { IconDown, IconRefresh, IconRight, IconTv } from './icons.tsx';
 import { DuplicatesReport, EpisodesReport, SetsReport, WantedReport } from './Reports.tsx';
 import { ProfileBadge, ProfilesPanel } from './WhosWatching.tsx';
 import { LiveTvSettings } from './LiveTvSettings.tsx';
@@ -34,10 +36,64 @@ function TaskLine({ label, t }: { label: string; t?: TaskStatus }) {
   );
 }
 
+const SECTIONS = {
+  activity: 'Activity', lists: 'Lists', language: 'Language', library: 'Library', tmdb: 'TMDB',
+  profiles: 'Profiles', tvs: 'TVs', live: 'Live TV', files: 'Files and sheet',
+};
+
+/** Jump within one page, keeping edited fields and the channel order intact. */
+function SettingsLayout({ children }: { children: ReactNode }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const [current, setCurrent] = useState('activity');
+  const jump = (key: string) => {
+    const panel = document.getElementById(`settings-${key}`);
+    panel?.scrollIntoView({ block: 'start' });
+    panel?.focus({ preventScroll: true });
+  };
+  useEffect(() => {
+    const el = scroller.current!;
+    const panels = Array.from(el.querySelectorAll<HTMLElement>('.panel'));
+    const track = () => {
+      const top = el.getBoundingClientRect().top + parseFloat(getComputedStyle(el).scrollPaddingTop);
+      const atEnd = el.scrollHeight - el.clientHeight - el.scrollTop < 2;
+      const panel = atEnd ? panels.at(-1) : panels.findLast((p) => p.getBoundingClientRect().top <= top + 2);
+      setCurrent(panel?.id.slice('settings-'.length) || 'activity');
+    };
+    el.addEventListener('scroll', track);
+    const resize = new ResizeObserver(track);
+    resize.observe(el);
+    return () => {
+      el.removeEventListener('scroll', track);
+      resize.disconnect();
+    };
+  }, []);
+  return (
+    <div className="scroller settings" ref={scroller}>
+      <header className="settings-head">
+        <div className="head-row">
+          <h1>Settings</h1>
+          <select aria-label="Jump to settings section" value={current} onChange={(e) => jump(e.target.value)}>
+            {Object.entries(SECTIONS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select>
+          <ProfileBadge />
+        </div>
+        <nav aria-label="Settings sections">
+          {Object.entries(SECTIONS).map(([id, label]) => (
+            <button key={id} aria-current={id === current ? 'location' : undefined} onClick={() => jump(id)}>{label}</button>
+          ))}
+        </nav>
+      </header>
+      <div className="settings-panels">{children}</div>
+    </div>
+  );
+}
+
 export function SettingsView() {
   const st = useStore(status);
   const p = useStore(prefs);
   const [s, setS] = useState<Settings | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const [tmdbKey, setTmdbKey] = useState('');
   const [found, setFound] = useState<Array<{ host: string; port: number; name: string; version?: string; needsAuth?: boolean }> | null>(null);
   const [searching, setSearching] = useState(false);
@@ -48,9 +104,9 @@ export function SettingsView() {
   const [countries, setCountries] = useState<Array<{ code: string; name: string }>>([]);
 
   useEffect(() => {
-    api.get<Settings>('/api/settings').then(setS, (e: Error) => toast(e.message, 'error'));
+    api.get<Settings>('/api/settings').then(setS, (e: Error) => setLoadError(e.message));
     api.get<{ countries: typeof countries }>('/api/countries').then((r) => setCountries(r.countries), () => {});
-  }, []);
+  }, [attempt]);
 
   const save = async (patch: Partial<Settings>, msg = 'Saved') => {
     setSaving(true);
@@ -82,67 +138,59 @@ export function SettingsView() {
   if (report?.report === 'sets') return <SetsReport />;
   if (report?.report === 'wanted') return <WantedReport />;
   if (report?.report === 'episodes') return <EpisodesReport />;
-  if (!s) return <div className="scroller"><div className="empty"><p>Loading settings…</p></div></div>;
+  if (!s) return (
+    <div className="scroller">
+      <div className="empty" role="status">
+        <p>{loadError || 'Loading settings…'}</p>
+        {loadError && <button className="btn" onClick={() => { setLoadError(''); setAttempt(attempt + 1); }}>Try again</button>}
+      </div>
+    </div>
+  );
 
   return (
-    <div className="scroller">
-      <header className="page-head">
-        <div className="head-row">
-          <h1>Settings</h1>
-          <ProfileBadge />
-        </div>
-      </header>
-
-      <section className="panel">
+    <SettingsLayout>
+      <section id="settings-activity" className="panel" tabIndex={-1}>
         <h2>Activity</h2>
         {st && (
           <>
-            {!st.nas.mounted && <p className="error-text">The NAS folder {st.nas.root} isn't mounted on the Mac. Open it in Finder to reconnect.</p>}
+            {!st.nas.mounted && <p className="error-text">The server can’t reach {st.nas.root}. Check the NAS mount and the path in Files and sheet.</p>}
             <TaskLine label="NAS scan" t={st.scan} />
             <TaskLine label="Kodi library" t={st.kodi} />
             <TaskLine label="TMDB matching" t={st.metadata} />
             <TaskLine label="Google Sheet import" t={st.sheet} />
           </>
         )}
-        <div className="tool-row">
-          <button className="btn" onClick={() => api.post('/api/scan').then(() => toast('Scanning the NAS'))}>
-            <IconRefresh size={18} /> Scan the NAS now
+        <div className="activity-actions">
+          <button className="btn" onClick={() => api.post('/api/scan').then(() => toast('Scanning the NAS'), (e: Error) => toast(e.message, 'error'))}>
+            <IconRefresh size={18} /> Scan NAS
           </button>
-          <button className="btn" onClick={() => api.post('/api/kodi/sync').then(() => toast('Syncing with Kodi and TMDB'))}>
+          <button className="btn" onClick={() => api.post('/api/kodi/sync').then(() => toast('Syncing with Kodi and TMDB'), (e: Error) => toast(e.message, 'error'))}>
             <IconTv size={18} /> Sync with Kodi
           </button>
         </div>
-        <p className="hint">New files are picked up automatically every {s.scanIntervalMin} minutes: titles, posters and trailers follow on their own.</p>
+        <p className="muted small">Scans for new files every {s.scanIntervalMin} {s.scanIntervalMin === 1 ? 'minute' : 'minutes'}. Titles, posters and trailers update automatically.</p>
       </section>
 
-      <section className="panel">
+      <section id="settings-lists" className="panel" tabIndex={-1}>
         <h2>Lists</h2>
-        <p className="muted">To tidy up the NAS, complete your sets and series, and get the films you want.</p>
-        <div className="tool-row">
-          <button className="btn" onClick={() => navigate('/settings/duplicates', { state: { fromApp: true } })}>
-            Films with several copies
-          </button>
-          <button className="btn" onClick={() => navigate('/settings/sets', { state: { fromApp: true } })}>
-            Sets with missing films
-          </button>
-          <button className="btn" onClick={() => navigate('/settings/wanted', { state: { fromApp: true } })}>
-            Films to get
-          </button>
-          <button className="btn" onClick={() => navigate('/settings/episodes', { state: { fromApp: true } })}>
-            Episodes to get
-          </button>
+        <div className="report-links">
+          {Object.entries({ duplicates: 'Films with several copies', sets: 'Sets with missing films', wanted: 'Films to get', episodes: 'Episodes to get' }).map(([id, label]) => (
+            <button key={id} onClick={() => navigate(`/settings/${id}`, { state: { fromApp: true } })}>
+              {label}<IconRight size={18} />
+            </button>
+          ))}
         </div>
       </section>
 
-      <section className="panel">
+      <section id="settings-language" className="panel" tabIndex={-1}>
         <h2>Language</h2>
         <p className="muted">Language of titles and plots. Search always finds French, English and original titles.</p>
         <LangSwitch />
       </section>
 
-      <section className="panel">
+      <section id="settings-library" className="panel" tabIndex={-1}>
         <h2>Library</h2>
-        <p className="muted">Rows above your films. Tap to show or hide each one; the choice is kept on this device.</p>
+        <p className="muted">Choose which rows appear above the grid on this device.</p>
         <div className="chips wrap">
           <button className="chip" aria-pressed={p.showContinue} onClick={() => prefs.set({ ...p, showContinue: !p.showContinue })}>
             Continue watching
@@ -180,7 +228,7 @@ export function SettingsView() {
         )}
       </section>
 
-      <section className="panel">
+      <section id="settings-tmdb" className="panel" tabIndex={-1}>
         <h2>TMDB</h2>
         <p className="muted">
           Kodi already knows most of your films. For the rest (and for French titles) the app uses TMDB. Create a free account, then copy the
@@ -213,11 +261,11 @@ export function SettingsView() {
 
       <ProfilesPanel />
 
-      <section className="panel">
+      <section id="settings-tvs" className="panel" tabIndex={-1}>
         <h2>TVs</h2>
         <p className="muted">
           {s.kodiTvs.length
-            ? 'Each phone or iPad picks the TV it controls in the bar above the tabs. Watched marks come from the first TV.'
+            ? 'Tap the icon beside the tabs to switch TVs. Tap an icon below to change it on this device. Watched marks come from the first TV.'
             : 'No TV yet: find your Kodi boxes on the network.'}
           {st?.kodi.transport === 'curl' && ' macOS is blocking local network access for Node, so calls go through curl (works, slightly slower). Allow your terminal app under System Settings › Privacy & Security › Local Network to fix it.'}
         </p>
@@ -277,7 +325,7 @@ export function SettingsView() {
 
       <LiveTvSettings activity={<TaskLine label="Channel lists and guides" t={st?.live} />} sources={s.liveGuides} onSources={(liveGuides) => save({ liveGuides }, 'Guide sources saved')} />
 
-      <section className="panel">
+      <section id="settings-files" className="panel" tabIndex={-1}>
         <h2>Files and sheet</h2>
         <form
           key={`${s.mediaRoot}|${s.scanIntervalMin}|${s.sheetId}`}
@@ -289,7 +337,7 @@ export function SettingsView() {
           }}
         >
           <label className="span-2">
-            <span>Media folder on this Mac</span>
+            <span>Media folder on the server</span>
             <input name="root" defaultValue={s.mediaRoot} />
           </label>
           <label>
@@ -305,7 +353,7 @@ export function SettingsView() {
           </button>
         </form>
         <p className="muted">
-          Optional: titles from a Google Sheet (shared as “Anyone with the link can view”) help identify files. The sheet is only read, never changed.
+          A Google Sheet can help identify files. Set sharing to “Anyone with the link can view”. The app only reads the sheet.
           {s.sheetId && <> Last import: {ago(s.sheetImportedAt)}.</>}
         </p>
         {s.sheetId && (
@@ -316,7 +364,7 @@ export function SettingsView() {
           </div>
         )}
       </section>
-    </div>
+    </SettingsLayout>
   );
 }
 
@@ -324,6 +372,7 @@ const NEW_TV: KodiTv = { id: '', name: '', host: '', port: 8080, user: 'kodi', p
 
 /** A saved TV: its address, Edit, and Remove (a second tap removes it). */
 function SavedTv({ tv, live, onSaved }: { tv: KodiTv; live: boolean; onSaved: (s: Settings) => void }) {
+  const { tvIcons } = useStore(prefs);
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const remove = async () => {
@@ -359,6 +408,25 @@ function SavedTv({ tv, live, onSaved }: { tv: KodiTv; live: boolean; onSaved: (s
         </span>
       </span>
       <span className="tv-actions">
+        <label className="tv-icon-choice">
+          <TvIcon tv={tv} />
+          <IconDown size={14} />
+          <select
+            aria-label={`Icon for ${tv.name} on this device`}
+            value={tvIcons?.[tv.id] ?? ''}
+            onChange={(e) => {
+              const icons = { ...tvIcons };
+              if (e.target.value) icons[tv.id] = e.target.value as TvIconChoice;
+              else delete icons[tv.id];
+              prefs.set((p) => ({ ...p, tvIcons: icons }));
+            }}
+          >
+            <option value="">Automatic</option>
+            <option value="pi">Raspberry Pi</option>
+            <option value="mi">Mi Box</option>
+            <option value="initials">Room initials</option>
+          </select>
+        </label>
         <button
           className="btn small"
           onClick={() =>

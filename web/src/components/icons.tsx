@@ -82,6 +82,20 @@ export const IconSets = (p: P) => (
     <path d="M4.5 7.5V19a2 2 0 0 0 2 2H15" />
   </svg>
 );
+export const IconGrid = (p: P) => (
+  <svg {...base(p)}>
+    <rect x="3" y="3" width="7" height="7" rx="1.5" />
+    <rect x="14" y="3" width="7" height="7" rx="1.5" />
+    <rect x="3" y="14" width="7" height="7" rx="1.5" />
+    <rect x="14" y="14" width="7" height="7" rx="1.5" />
+  </svg>
+);
+export const IconRows = (p: P) => (
+  <svg {...base(p)}>
+    <rect x="3" y="3" width="18" height="7" rx="1.5" />
+    <rect x="3" y="14" width="18" height="7" rx="1.5" />
+  </svg>
+);
 
 export const IconFilter = (p: P) => (
   <svg {...base(p)}>

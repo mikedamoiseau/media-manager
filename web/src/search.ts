@@ -11,7 +11,7 @@ export function normalize(s: string): string {
 }
 
 export const CATEGORIES: Array<{ key: string; label: string }> = [
-  { key: 'all', label: 'Everything' },
+  { key: 'all', label: 'All' },
   { key: 'movies', label: 'Films' },
   { key: 'series', label: 'Series' },
   { key: 'animes', label: 'Anime' },
@@ -36,6 +36,15 @@ export const DECADES: Array<{ key: string; label: string; from: number; to: numb
 export type SortKey = 'added' | 'title' | 'year' | 'rating';
 export type StatusKey = 'all' | 'unwatched' | 'progress' | 'review' | 'missing' | 'hidden';
 
+export const STATUSES: Array<{ key: StatusKey; label: string }> = [
+  { key: 'all', label: 'On the NAS' },
+  { key: 'unwatched', label: 'Not watched' },
+  { key: 'progress', label: 'In progress' },
+  { key: 'review', label: 'Needs a match' },
+  { key: 'missing', label: 'Only in the sheet' },
+  { key: 'hidden', label: 'Hidden' },
+];
+
 export interface Filters {
   q: string;
   cat: string;
@@ -49,6 +58,21 @@ export interface Filters {
 }
 
 export const DEFAULT_FILTERS: Filters = { q: '', cat: 'all', genres: [], decade: null, quality: [], status: 'all', sort: 'added', people: [] };
+
+/** Only filters from the sheet. Removing them leaves the search, category and sort alone. */
+export function activeFilters(f: Filters) {
+  const tags: Array<{ key: string; label: string; remove: Partial<Filters> }> = [];
+  const status = STATUSES.find((s) => s.key === f.status);
+  if (status && status.key !== 'all') tags.push({ key: 'status', label: status.label, remove: { status: 'all' } });
+  const decade = DECADES.find((d) => d.key === f.decade);
+  if (decade) tags.push({ key: 'decade', label: decade.label, remove: { decade: null } });
+  for (const field of ['people', 'quality', 'genres'] as const) {
+    for (const label of f[field]) {
+      tags.push({ key: `${field}:${label}`, label, remove: { [field]: f[field].filter((x) => x !== label) } });
+    }
+  }
+  return tags;
+}
 
 export function displayTitle(c: Pick<Card, 'fr' | 'en' | 'o'>, lang: TitleLang): { main: string; sub?: string } {
   const order = lang === 'fr' ? [c.fr, c.o, c.en] : lang === 'en' ? [c.en, c.o, c.fr] : [c.o, c.fr, c.en];

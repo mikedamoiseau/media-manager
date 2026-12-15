@@ -5,7 +5,7 @@ import { useStore, library, prefs, toast, loadLibrary, personRequest, profileCho
 import { ProfileBadge } from './WhosWatching.tsx';
 import { YearCard } from './YearInFilm.tsx';
 import {
-  applyFilters, allGenres, groupCards, groupSets, isSet, setName, splitSet, displayTitle, formatDay, CATEGORIES, DECADES, DEFAULT_FILTERS,
+  activeFilters, applyFilters, allGenres, groupCards, groupSets, isSet, setName, splitSet, displayTitle, formatDay, CATEGORIES, DECADES, DEFAULT_FILTERS, STATUSES,
   type Filters, type SortKey, type StatusKey,
 } from '../search.ts';
 import type { Entry, Film, Group, Person, SetGroup, SetPart, SoonEntry, Suggestion, TitleLang, Watching } from '../types.ts';
@@ -15,7 +15,7 @@ import { forProfile } from '../profiles.ts';
 import { peopleTitles } from '../peopleTitles.ts';
 import { Poster } from './Poster.tsx';
 import { Sheet } from './Sheet.tsx';
-import { IconSearch, IconClose, IconFilter, IconCheck, IconSets, IconBack, IconRight, IconBell } from './icons.tsx';
+import { IconSearch, IconClose, IconFilter, IconCheck, IconSets, IconBack, IconLeft, IconRight, IconBell, IconGrid, IconRows } from './icons.tsx';
 import { useOpenTitle, useOpenSet, useOpenFilm, useOpenRow } from '../nav.ts';
 import { rowOf, ROW_TITLES, type RowKey } from '../rows.ts';
 import { PullToRefresh, serverRefresh } from './PullToRefresh.tsx';
@@ -35,14 +35,6 @@ const SORTS: Array<{ key: SortKey; label: string }> = [
   { key: 'rating', label: 'Best rated' },
 ];
 
-const STATUSES: Array<{ key: StatusKey; label: string }> = [
-  { key: 'all', label: 'On the NAS' },
-  { key: 'unwatched', label: 'Not watched' },
-  { key: 'progress', label: 'In progress' },
-  { key: 'review', label: 'Needs a match' },
-  { key: 'missing', label: 'Only in the sheet' },
-  { key: 'hidden', label: 'Hidden' },
-];
 // A kid's titles are all on the NAS, matched or not, never hidden: the other choices would show nothing.
 const KIDS_STATUSES = new Set<StatusKey>(['all', 'unwatched', 'progress']);
 
@@ -88,6 +80,8 @@ export function Library({ active }: { active: boolean }) {
   const [location] = useLocation();
   const openRow = rowOf(location, !!kid);
   const [showFilters, setShowFilters] = useState(false);
+  const [gridOnly, setGridOnly] = useState(false);
+  const categories = useRef<HTMLDivElement>(null);
   const deferred = useDeferredValue(filters);
   const scroller = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -247,17 +241,45 @@ export function Library({ active }: { active: boolean }) {
     setFilters((f) => ({ ...f, ...patch }));
     scroller.current?.scrollTo({ top: 0 });
   };
-  const activeFilterCount =
-    filters.genres.length + filters.quality.length + filters.people.length + (filters.decade ? 1 : 0) + (filters.status !== 'all' ? 1 : 0);
+  const tags = activeFilters(filters);
+  const resetFilters = () => set({ genres: [], decade: null, quality: [], status: 'all', people: [] });
+  const browsing = !filters.q.trim() && tags.length === 0;
+  const rows: RowKey[] = [];
+  if (showContinue && started.length) rows.push('continue');
+  if (showSuggested && shelf.length >= 3) rows.push('suggested');
+  if (showElsewhere && filmsInView && elsewhere.length >= 3) rows.push('elsewhere');
+  if (showCinema && filmsInView && cinemaFilms.length) rows.push('cinema');
+  if (soonInView && soonTiles.length) rows.push('soon');
+  const tilesFor = (row: RowKey, preview = false) => {
+    if (row === 'continue') return started.map(({ w, g }) => <ContinueTile key={g.key} w={w} g={g} lang={titleLang} onDismiss={dismiss} />);
+    if (row === 'suggested') return shelf.map(({ s, g, seed }) => <SuggestionTile key={g.key} s={s} g={g} seed={seed} lang={titleLang} />);
+    if (row === 'soon') return (preview ? soonTiles.slice(0, 20) : soonTiles).map(({ e, g }) => <SoonTile key={soonKey(e)} e={e} g={g} lang={titleLang} />);
+    return (row === 'elsewhere' ? elsewhereFilms : cinemaFilms).map(({ f, why }) => (
+      <FilmTile key={f.id} f={f} why={why} lang={titleLang} notOnNas={row === 'elsewhere'} />
+    ));
+  };
+  const titleCount = `${results.length.toLocaleString()} ${results.length === 1 ? 'title' : 'titles'}`;
   const peopleLoading = filters.people.some((n) => !peopleKeys.has(n));
   const togglePerson = (name: string) =>
     set({ people: filters.people.includes(name) ? filters.people.filter((x) => x !== name) : [...filters.people, name] });
+
+  // Session restore and changing results can put the selected category outside the phone viewport.
+  useLayoutEffect(() => {
+    const row = categories.current;
+    const selected = row?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!active || !row || !selected) return;
+    const left = selected.offsetLeft;
+    if (left < row.scrollLeft || left + selected.offsetWidth > row.scrollLeft + row.clientWidth) {
+      row.scrollLeft = left - (row.clientWidth - selected.offsetWidth) / 2;
+    }
+  }, [active, filters.cat, catCounts, gridOnly]);
 
   // "/" focuses search on desktop.
   useEffect(() => {
     if (!active || openSet || openRow) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === '/' && document.activeElement?.tagName !== 'INPUT') {
+      if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !document.querySelector('[aria-modal="true"]')
+        && !document.activeElement?.matches('input, textarea, select, [contenteditable]')) {
         e.preventDefault();
         searchRef.current?.focus();
       }
@@ -268,80 +290,107 @@ export function Library({ active }: { active: boolean }) {
 
   return (
     <>
-      <div className="scroller" ref={scroller}>
+      <div className="scroller library" ref={scroller} inert={!!openRow || !!openSet}>
         <header className="lib-head">
           <div className="lib-row">
-          <div className="search">
-            <IconSearch size={20} />
-            <input
-              ref={searchRef}
-              type="search"
-              inputMode="search"
-              enterKeyHint="search"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="Title, actor, director, year…"
-              value={filters.q}
-              onChange={(e) => set({ q: e.target.value })}
-              onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-              aria-label="Search the library"
-            />
-            {filters.q && (
-              <button className="icon-btn" onClick={() => set({ q: '' })} aria-label="Clear search">
-                <IconClose size={18} />
-              </button>
-            )}
+            <h1>Library</h1>
+            <div className="search">
+              <IconSearch size={20} />
+              <input
+                ref={searchRef}
+                type="search"
+                inputMode="search"
+                enterKeyHint="search"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="Title, actor, director, year…"
+                value={filters.q}
+                onChange={(e) => set({ q: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') e.currentTarget.blur();
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    if (filters.q) set({ q: '' });
+                    else e.currentTarget.blur();
+                  }
+                }}
+                aria-label="Search the library"
+                aria-keyshortcuts="/"
+              />
+              {filters.q ? (
+                <button className="icon-btn" onClick={() => {
+                  set({ q: '' });
+                  searchRef.current?.focus();
+                }} aria-label="Clear search">
+                  <IconClose size={18} />
+                </button>
+              ) : <kbd aria-hidden="true">/</kbd>}
+            </div>
             <button
-              className={`icon-btn filter-btn${activeFilterCount ? ' is-on' : ''}`}
+              className={`filter-btn${tags.length ? ' is-on' : ''}`}
               onClick={() => setShowFilters(true)}
-              aria-label={`Filters${activeFilterCount ? ` (${activeFilterCount} on)` : ''}`}
+              aria-label={`Filters${tags.length ? ` (${tags.length} on)` : ''}`}
+              aria-haspopup="dialog"
             >
               <IconFilter />
-              {activeFilterCount > 0 && <b>{activeFilterCount}</b>}
+              <span>Filters</span>
+              {tags.length > 0 && <b>{tags.length}</b>}
             </button>
+            <ProfileBadge />
           </div>
-          <ProfileBadge />
+          <div className="lib-browse">
+            <div className="categories" ref={categories} role="group" aria-label="Category">
+              {CATEGORIES.filter((c) => c.key === 'all' || c.key === filters.cat || catCounts[c.key]).map((c) => (
+                <button key={c.key} aria-pressed={filters.cat === c.key} onClick={() => set({ cat: c.key })}>
+                  {c.label}
+                  <span className="chip-count">{(catCounts[c.key] ?? 0).toLocaleString()}</span>
+                </button>
+              ))}
+            </div>
+            {browsing && (rows.length > 0 || year?.asked) && (
+              <button
+                className="view-toggle"
+                onClick={() => {
+                  setGridOnly(!gridOnly);
+                  scroller.current?.scrollTo({ top: 0 });
+                }}
+                aria-label={gridOnly ? 'Show rows above the grid' : 'Show grid only'}
+              >
+                {gridOnly ? <IconRows size={18} /> : <IconGrid size={18} />}
+                {gridOnly ? 'Rows' : 'Grid'}
+              </button>
+            )}
           </div>
-          {filters.people.length > 0 && (
-            <div className="chips" aria-label="Actors and directors">
-              {filters.people.map((n) => (
-                <button key={n} className="chip person-chip" aria-pressed="true" onClick={() => togglePerson(n)} aria-label={`Stop showing only titles with ${n}`}>
-                  {n}
+          {tags.length > 0 && (
+            <div className="chips active-filters" role="group" aria-label="Active filters">
+              {tags.length > 1 && <button className="link-btn" onClick={resetFilters}>Clear filters</button>}
+              {tags.map(({ key, label, remove }) => (
+                <button key={key} className="chip" onClick={() => set(remove)} aria-label={`Remove filter ${label}`}>
+                  {label}
                   <IconClose size={15} />
                 </button>
               ))}
             </div>
           )}
-          <div className="chips" role="tablist" aria-label="Category">
-            {CATEGORIES.filter((c) => c.key === 'all' || catCounts[c.key]).map((c) => (
-              <button key={c.key} role="tab" aria-selected={filters.cat === c.key} className="chip" onClick={() => set({ cat: c.key })}>
-                {c.label}
-                <span className="chip-count">{catCounts[c.key] ?? 0}</span>
-              </button>
-            ))}
-          </div>
         </header>
 
-        {year?.asked && !filters.q && activeFilterCount === 0 && <YearCard year={year} />}
-        {showContinue && !filters.q && activeFilterCount === 0 && started.length > 0 && <ContinueShelf entries={started} lang={titleLang} onDismiss={dismiss} />}
-      {showSuggested && !filters.q && activeFilterCount === 0 && shelf.length >= 3 && <Shelf entries={shelf} lang={titleLang} />}
-      {/* Films not on the NAS: only with films in view. */}
-      {showElsewhere && !filters.q && activeFilterCount === 0 && filmsInView && elsewhere.length >= 3 && (
-        <FilmShelf row="elsewhere" lang={titleLang} notOnNas films={elsewhereFilms} />
-      )}
-      {showCinema && !filters.q && activeFilterCount === 0 && filmsInView && cinemaFilms.length > 0 && (
-        <FilmShelf row="cinema" lang={titleLang} films={cinemaFilms} />
-      )}
-      {soonInView && !filters.q && activeFilterCount === 0 && soonTiles.length > 0 && <SoonShelf tiles={soonTiles.slice(0, 20)} lang={titleLang} />}
+        {browsing && !gridOnly && (
+          <>
+            {year?.asked && <YearCard year={year} />}
+            {rows.map((row) => <Shelf key={row} row={row}>{tilesFor(row, true)}</Shelf>)}
+          </>
+        )}
 
-      {error && !items.length ? (
+        {error && !items.length ? (
           <div className="empty">
             <h2>Can't load the library</h2>
             <p>{error}</p>
+            <button className="btn" onClick={() => void loadLibrary()}>Try again</button>
           </div>
         ) : loading && !items.length ? (
-          <div className="empty">
-            <p>Loading your library…</p>
+          <div className="loading-grid" role="status">
+            <span className="sr-only">Loading your library…</span>
+            {Array.from({ length: 12 }, (_, i) => <div className="poster" key={i} />)}
           </div>
         ) : peopleLoading ? (
           <div className="empty">
@@ -357,10 +406,18 @@ export function Library({ active }: { active: boolean }) {
               <p>Finding their titles…</p>
             )}
           </div>
+        ) : !items.length && browsing ? (
+          <div className="empty">
+            <h2>No titles yet</h2>
+            <p>{kid ? 'Ask a grown-up to add titles for you.' : 'Check the media folder and scan the NAS in Settings.'}</p>
+          </div>
         ) : results.length === 0 ? (
           <div className="empty">
             <h2>Nothing matches</h2>
-            <p>{filters.q ? `No title, actor or file name contains “${filters.q}”.` : 'Loosen the filters to see more.'}</p>
+            <p>{filters.q ? `No results for “${filters.q}” in this selection.` : 'Try another category or remove a filter.'}</p>
+            {filters.cat !== 'all' && catCounts.all > 0 && (
+              <button className="btn primary" onClick={() => set({ cat: 'all' })}>Search all categories ({catCounts.all.toLocaleString()})</button>
+            )}
             <button className="btn" onClick={() => set({ ...DEFAULT_FILTERS, sort: filters.sort })}>
               Clear search and filters
             </button>
@@ -368,24 +425,19 @@ export function Library({ active }: { active: boolean }) {
         ) : (
           <>
             <div className="result-line">
-              <span>
-                {results.length.toLocaleString()} {results.length === 1 ? 'title' : 'titles'}
-              </span>
+              <span role="status">{titleCount}</span>
               {!kid && (
                 <button
                   className="chip sets-toggle"
                   aria-pressed={setsOn}
-                  onClick={() => {
-                    prefs.set({ ...p, groupSets: !setsOn });
-                    scroller.current?.scrollTo({ top: 0 });
-                  }}
+                  onClick={() => prefs.set({ ...p, groupSets: !setsOn })}
                 >
                   <IconSets size={16} /> Group sets
                 </button>
               )}
               <label className="sort">
                 <span className="sr-only">Sort by</span>
-                <select value={filters.sort} onChange={(e) => set({ sort: e.target.value as SortKey })}>
+                <select value={filters.sort} onChange={(e) => setFilters({ ...chosen, sort: e.target.value as SortKey })}>
                   {SORTS.map((s) => (
                     <option key={s.key} value={s.key}>
                       {s.label}
@@ -399,7 +451,18 @@ export function Library({ active }: { active: boolean }) {
         )}
 
         {showFilters && (
-          <Sheet title="Filters" onClose={() => setShowFilters(false)}>
+          <Sheet
+            title="Filters"
+            onClose={() => setShowFilters(false)}
+            footer={
+              <>
+                <button className="btn ghost" onClick={resetFilters} disabled={!tags.length}>Reset filters</button>
+                <button className="btn primary" onClick={() => setShowFilters(false)} aria-live="polite">
+                  {peopleLoading ? 'Done' : `Show ${titleCount}`}
+                </button>
+              </>
+            }
+          >
             <h3 className="field-label">Show</h3>
             <div className="chips wrap">
               {STATUSES.filter((s) => !kid || KIDS_STATUSES.has(s.key)).map((s) => (
@@ -443,33 +506,13 @@ export function Library({ active }: { active: boolean }) {
               ))}
             </div>
             {!kid && <PeoplePicker chosen={filters.people} onToggle={togglePerson} version={version} />}
-            <div className="sheet-actions">
-              <button className="btn ghost" onClick={() => set({ genres: [], decade: null, quality: [], status: 'all', people: [] })}>
-                Reset filters
-              </button>
-              <button className="btn primary" onClick={() => setShowFilters(false)}>
-                Show {results.length.toLocaleString()} titles
-              </button>
-            </div>
           </Sheet>
         )}
       </div>
       <PullToRefresh scroller={scroller} onRefresh={refreshAll} />
       {/* A sibling of the library scroller, so the grid underneath keeps its scroll position. */}
       {openSet && <SetView key={openSet} name={openSet} results={results} groups={groups} />}
-      {openRow && (
-        <RowView key={openRow} row={openRow}>
-          {openRow === 'continue'
-            ? started.map(({ w, g }) => <ContinueTile key={g.key} w={w} g={g} lang={titleLang} onDismiss={dismiss} />)
-            : openRow === 'suggested'
-              ? shelf.map(({ s, g, seed }) => <SuggestionTile key={g.key} s={s} g={g} seed={seed} lang={titleLang} />)
-              : openRow === 'soon'
-                ? soonTiles.map(({ e, g }) => <SoonTile key={soonKey(e)} e={e} g={g} lang={titleLang} />)
-                : (openRow === 'elsewhere' ? elsewhereFilms : cinemaFilms).map(({ f, why }) => (
-                    <FilmTile key={f.id} f={f} why={why} lang={titleLang} notOnNas={openRow === 'elsewhere'} />
-                  ))}
-        </RowView>
-      )}
+      {openRow && <RowView key={openRow} row={openRow}>{tilesFor(openRow)}</RowView>}
     </>
   );
 }
@@ -649,32 +692,60 @@ function episodeLabel(e: NonNullable<Watching['episode']>): string {
   return e.episode != null ? `E${e.episode}` : (e.title ?? 'Next episode');
 }
 
-/** A row's title, opening the page with all its titles. */
-function ShelfHead({ row }: { row: RowKey }) {
+/** Swipe a row, page through it with a mouse, or open every title as a grid. */
+function Shelf({ row, children }: { row: RowKey; children: React.ReactNode[] }) {
   const openRow = useOpenRow();
-  return (
-    <h2 className="shelf-title" id={`${row}-title`}>
-      <button className="shelf-more" onClick={() => openRow(row)} aria-label={`${ROW_TITLES[row]}, see all`}>
-        {ROW_TITLES[row]}
-        <IconRight size={16} />
-      </button>
-    </h2>
-  );
-}
+  const heading = useRef<HTMLDivElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ prev: false, next: false });
+  useLayoutEffect(() => {
+    const el = strip.current!;
+    const update = () => {
+      const prev = el.scrollLeft > 1;
+      const next = el.scrollWidth - el.clientWidth - el.scrollLeft > 1;
+      setEdges((old) => old.prev === prev && old.next === next ? old : { prev, next });
+    };
+    const resize = new ResizeObserver(([entry]) => {
+      // Wide screens have paging arrows, so fit a whole number of posters between them.
+      el.style.setProperty('--per-page', String(Math.max(1, Math.round(entry.contentRect.width / 152))));
+      update();
+    });
+    // The heading gives us the available width without observing the height we just changed.
+    resize.observe(heading.current!);
+    el.addEventListener('scroll', update);
+    update();
+    return () => {
+      resize.disconnect();
+      el.removeEventListener('scroll', update);
+    };
+  }, [children.length]);
 
-/**
- * Films started and not finished, with how far you got and where; series with the episode to go on
- * with and how much of it you've seen. × removes one from the row.
- */
-function ContinueShelf({ entries, lang, onDismiss }: { entries: Array<{ w: Watching; g: Group }>; lang: TitleLang; onDismiss: (id: number) => void }) {
+  const move = (direction: number) => {
+    const el = strip.current!;
+    const [first, second] = el.children;
+    if (!first || !second) return;
+    const step = second.getBoundingClientRect().left - first.getBoundingClientRect().left;
+    const page = Math.max(1, Math.round((el.clientWidth - 2 * parseFloat(getComputedStyle(el).paddingLeft)) / step));
+    el.scrollBy({ left: direction * step * page });
+  };
+
   return (
-    <section className="shelf" aria-labelledby="continue-title">
-      <ShelfHead row="continue" />
-      <div className="shelf-row">
-        {entries.map(({ w, g }) => (
-          <ContinueTile key={g.key} w={w} g={g} lang={lang} onDismiss={onDismiss} />
-        ))}
+    <section className="shelf" aria-labelledby={`${row}-title`}>
+      <div className="shelf-head" ref={heading}>
+        <h2 id={`${row}-title`}>
+          <button className="shelf-more" onClick={() => openRow(row)}>
+            {ROW_TITLES[row]}
+            <span className="see-all">See all <IconRight size={16} /></span>
+          </button>
+        </h2>
+        {(edges.prev || edges.next) && (
+          <div className="shelf-arrows">
+            <button className="icon-btn" aria-label={`Previous titles in ${ROW_TITLES[row]}`} disabled={!edges.prev} onClick={() => move(-1)}><IconLeft size={18} /></button>
+            <button className="icon-btn" aria-label={`Next titles in ${ROW_TITLES[row]}`} disabled={!edges.next} onClick={() => move(1)}><IconRight size={18} /></button>
+          </div>
+        )}
       </div>
+      <div className="shelf-row" ref={strip}>{children}</div>
     </section>
   );
 }
@@ -711,20 +782,6 @@ function ContinueTile({ w, g, lang, onDismiss }: { w: Watching; g: Group; lang: 
   );
 }
 
-/** A row of titles to watch next, each with why it is there. */
-function Shelf({ entries, lang }: { entries: Array<{ s: Suggestion; g: Group; seed: Group }>; lang: TitleLang }) {
-  return (
-    <section className="shelf" aria-labelledby="suggested-title">
-      <ShelfHead row="suggested" />
-      <div className="shelf-row">
-        {entries.map(({ s, g, seed }) => (
-          <SuggestionTile key={g.key} s={s} g={g} seed={seed} lang={lang} />
-        ))}
-      </div>
-    </section>
-  );
-}
-
 function SuggestionTile({ s, g, seed, lang }: { s: Suggestion; g: Group; seed: Group; lang: TitleLang }) {
   const openTitle = useOpenTitle();
   const t = displayTitle(g.main, lang);
@@ -740,20 +797,6 @@ function SuggestionTile({ s, g, seed, lang }: { s: Suggestion; g: Group; seed: G
         <span className="shelf-why">{why}</span>
       </span>
     </button>
-  );
-}
-
-/** A row of films that aren't on the NAS, each opening its page. notOnNas: faded and tagged, as films to get rather than to play. */
-function FilmShelf({ row, films, lang, notOnNas = false }: { row: RowKey; films: Array<{ f: Film; why: string }>; lang: TitleLang; notOnNas?: boolean }) {
-  return (
-    <section className="shelf" aria-labelledby={`${row}-title`}>
-      <ShelfHead row={row} />
-      <div className="shelf-row">
-        {films.map(({ f, why }) => (
-          <FilmTile key={f.id} f={f} why={why} lang={lang} notOnNas={notOnNas} />
-        ))}
-      </div>
-    </section>
   );
 }
 
@@ -773,20 +816,6 @@ function FilmTile({ f, why, lang, notOnNas }: { f: Film; why: string; lang: Titl
 }
 
 const soonKey = (e: SoonEntry) => (e.kind === 'season' ? `s${e.tmdbId}` : `f${e.film.id}`);
-
-/** What comes out next: new seasons of followed series, sequels, cinema releases and reminders, soonest first. */
-function SoonShelf({ tiles, lang }: { tiles: Array<{ e: SoonEntry; g?: Group }>; lang: TitleLang }) {
-  return (
-    <section className="shelf" aria-labelledby="soon-title">
-      <ShelfHead row="soon" />
-      <div className="shelf-row">
-        {tiles.map(({ e, g }) => (
-          <SoonTile key={soonKey(e)} e={e} g={g} lang={lang} />
-        ))}
-      </div>
-    </section>
-  );
-}
 
 /** A season opens its series' page; a film its own page, with a bell when you asked to be reminded. */
 function SoonTile({ e, g, lang }: { e: SoonEntry; g?: Group; lang: TitleLang }) {
@@ -863,8 +892,8 @@ function Grid({ entries, scroller }: { entries: Entry[]; scroller: React.RefObje
   const minCol = width < 600 ? 100 : 152;
   const cols = Math.max(3, Math.floor((width + gap) / (minCol + gap)));
   const colW = width ? (width - gap * (cols - 1)) / cols : 0;
-  // Poster (2:3) + caption: 7px gap, two 16px title lines, an 18px meta line.
-  const rowH = Math.round(colW * 1.5 + 60 + gap);
+  // Poster (2:3) + caption with two title lines and a meta line.
+  const rowH = Math.ceil(colW * 1.5 + (width < 600 ? 64 : 70) + gap);
   const rows = Math.ceil(entries.length / cols);
 
   const virt = useVirtualizer({
@@ -913,7 +942,11 @@ export function TitleTile({ g, lang, onOpen, current }: { g: Group; lang: TitleL
         </span>
       )}
       {needsMatch && <span className="tile-flag">Needs a match</span>}
-      {g.items.some((i) => i.rs) && <span className="tile-progress" aria-label="In progress" />}
+      {g.items.some((i) => i.rs) && (
+        <span className="tile-progress">
+          <span>In progress</span>
+        </span>
+      )}
       <span className="tile-title">{t.main}</span>
       <span className="tile-meta">
         {c.y ?? ''}

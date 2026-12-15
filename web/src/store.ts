@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { api, setKodiTv, setProfile } from './api.ts';
 import { chosenTv } from './tvs.ts';
+import type { TvIconChoice } from './tvs.ts';
 import { chosenProfile } from './profiles.ts';
 import { allowedAtFirst, kidsLibrary } from './kids.ts';
 import type { Card, NowPlaying, Profile, Status, TitleLang, TvStatus, YearInFilm } from './types.ts';
@@ -39,6 +40,7 @@ function readLocal<T>(key: string, fallback: T): T {
 }
 
 export interface Prefs {
+  tvIcons?: Record<string, TvIconChoice>;
   titleLang: TitleLang;
   /** Library: show films of a collection as one set tile */
   groupSets: boolean;

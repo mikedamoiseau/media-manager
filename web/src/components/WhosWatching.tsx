@@ -79,7 +79,7 @@ export function WhosWatching({ onClose }: { onClose?: () => void }) {
         </button>
       )}
       <h1 id="whos-title">Who's watching?</h1>
-      {!onClose && <p className="muted">Pick yourself once on this device. Your likes, suggestions and Continue watching stay yours.</p>}
+      {!onClose && <p className="muted">Choose a profile for your watch history and suggestions. This device remembers your choice.</p>}
       {!profiles ? (
         <p className="muted">Connecting to the media server…</p>
       ) : (
@@ -235,9 +235,9 @@ export function ProfilesPanel() {
   const [changingCode, setChangingCode] = useState(false);
   const profiles = st?.profiles ?? [];
   return (
-    <section className="panel">
+    <section id="settings-profiles" className="panel" tabIndex={-1}>
       <h2>Profiles</h2>
-      <p className="muted">Each person's likes, suggestions and Continue watching. Who's watching is picked on each phone or iPad, with the round badge at the top.</p>
+      <p className="muted">Each profile keeps its own likes, suggestions and watch history. Use the round badge at the top to switch profiles.</p>
       <ul className="found">
         {profiles.map((p) => (
           <SavedProfile key={p.id} profile={p} used={profiles.map((x) => x.color)} />

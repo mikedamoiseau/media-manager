@@ -17,6 +17,7 @@ Built for one household's setup: a Synology share mounted on a Mac, a Kodi box o
 - *Play in VLC* streams the original file to the phone, with every audio and subtitle track.
 - Trailers play in the app, or on the TV through Kodi's YouTube add-on.
 - A Kodi remote: d-pad, play/pause, seek, volume, subtitle and audio tracks, and a now-playing bar.
+- Tap the device icon beside the tabs to see room names and switch TVs. Change the icons for this device in *Settings → TVs*.
 - When Kodi shows its on-screen keyboard (a YouTube search, a password), the phone's keyboard comes up instead, on any screen.
 
 **Discover**

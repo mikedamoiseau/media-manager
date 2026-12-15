@@ -32,6 +32,7 @@ const KEYS: Record<string, string> = {
 };
 
 export function Remote() {
+  const remote = useRef<HTMLDivElement>(null);
   const np = useStore(nowPlaying);
   const st = useStore(status);
   const tv = useTv();
@@ -52,12 +53,17 @@ export function Remote() {
 
   useEffect(() => startFastPoll(), []);
   useEffect(() => {
+    // Leave Enter and Space to focused buttons. Once the user navigates Kodi, they mean OK and play/pause.
+    if (document.activeElement?.matches('.tab')) remote.current?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
       // Keys belong to an open sheet (track picker), not to the TV.
-      if ((e.target as HTMLElement).tagName === 'INPUT' || document.querySelector('[aria-modal="true"]')) return;
+      if (document.querySelector('[aria-modal="true"]') || e.defaultPrevented) return;
+      if (e.target instanceof HTMLElement && e.target.closest('input, select, textarea')) return;
+      if ((e.key === 'Enter' || e.key === ' ') && e.target instanceof HTMLElement && e.target.closest('button, a')) return;
       const a = KEYS[e.key];
       if (a) {
         e.preventDefault();
+        if (e.key.startsWith('Arrow')) remote.current?.focus({ preventScroll: true });
         void send(a);
       }
     };
@@ -96,8 +102,9 @@ export function Remote() {
 
   return (
     <>
-      <div className="scroller remote">
+      <div className="scroller remote" ref={remote} tabIndex={-1}>
         <div className="remote-top">
+          <h1>Remote</h1>
           <ProfileBadge />
         </div>
         <section className={`np-card${active ? '' : ' is-idle'}`}>
@@ -109,7 +116,7 @@ export function Remote() {
             ) : active ? (
               <>
                 <p className="np-label">{np.showTitle ? `${np.showTitle}${np.season ? `, season ${np.season}` : ''}${np.episode ? ` episode ${np.episode}` : ''}` : 'Now playing'}</p>
-                <h1 className="np-title">{np.title}</h1>
+                <h2 className="np-title">{np.title}</h2>
                 <TouchSlider
                   value={np.time ?? 0}
                   max={np.total ?? 0}
@@ -136,9 +143,9 @@ export function Remote() {
               </>
             ) : (
               <>
-                <p className="np-label">{answering ? `${tv.name} is ready` : `${tv.name} is not answering`}</p>
-                <h1 className="np-title">Nothing playing</h1>
-                <p className="muted small">Pick something in the library and press Play on TV.</p>
+                <p className="np-label">{answering ? 'Kodi is ready' : 'Kodi is not answering'}</p>
+                <h2 className="np-title">{answering ? 'Nothing playing' : 'TV unavailable'}</h2>
+                <p className="muted small">{answering ? 'Choose a title in Library and press Play on TV.' : 'Check that Kodi is running or switch to another TV.'}</p>
               </>
             )}
             {sleep && (
@@ -179,50 +186,52 @@ export function Remote() {
           </button>
         </div>
 
-        <div className="dpad" aria-label="Navigation">
-          <button className="dpad-up" onClick={() => void send('up')} aria-label="Up">
-            <IconUp size={30} />
-          </button>
-          <button className="dpad-left" onClick={() => void send('left')} aria-label="Left">
-            <IconLeft size={30} />
-          </button>
-          <button className="dpad-ok" onClick={() => void send('select')}>
-            OK
-          </button>
-          <button className="dpad-right" onClick={() => void send('right')} aria-label="Right">
-            <IconRight size={30} />
-          </button>
-          <button className="dpad-down" onClick={() => void send('down')} aria-label="Down">
-            <IconDown size={30} />
-          </button>
-        </div>
+        <div className="remote-navigation">
+          <div className="dpad" aria-label="Navigation">
+            <button className="dpad-up" onClick={() => void send('up')} aria-label="Up">
+              <IconUp size={30} />
+            </button>
+            <button className="dpad-left" onClick={() => void send('left')} aria-label="Left">
+              <IconLeft size={30} />
+            </button>
+            <button className="dpad-ok" onClick={() => void send('select')}>
+              OK
+            </button>
+            <button className="dpad-right" onClick={() => void send('right')} aria-label="Right">
+              <IconRight size={30} />
+            </button>
+            <button className="dpad-down" onClick={() => void send('down')} aria-label="Down">
+              <IconDown size={30} />
+            </button>
+          </div>
 
-        <div className="remote-keys">
-          <button onClick={() => void send('back')}>
-            <IconBack /> <span>Back</span>
-          </button>
-          <button onClick={() => void send('home')}>
-            <IconHome /> <span>Home</span>
-          </button>
-          <button onClick={() => void send('info')}>
-            <IconInfo /> <span>Info</span>
-          </button>
-          <button onClick={() => void send(active ? 'osd' : 'menu')}>
-            <IconMenu /> <span>{active ? 'Menu' : 'Options'}</span>
-          </button>
-        </div>
+          <div className="remote-keys">
+            <button onClick={() => void send('back')}>
+              <IconBack /> <span>Back</span>
+            </button>
+            <button onClick={() => void send('home')}>
+              <IconHome /> <span>Home</span>
+            </button>
+            <button onClick={() => void send('info')}>
+              <IconInfo /> <span>Info</span>
+            </button>
+            <button onClick={() => void send(active ? 'osd' : 'menu')}>
+              <IconMenu /> <span>{active ? 'Menu' : 'Options'}</span>
+            </button>
+          </div>
 
-        <div className="remote-keys">
-          <button onClick={() => setPicker('subtitles')} disabled={!active}>
-            <IconSubtitles />{' '}
-            <span>{active && np.subtitlesOn && np.subtitle ? languageName(np.subtitle.language) : active ? 'Subtitles off' : 'Subtitles'}</span>
-          </button>
-          <button onClick={() => setPicker('audio')} disabled={!active}>
-            <IconAudio /> <span>{active && np.audio ? languageName(np.audio.language) : 'Audio'}</span>
-          </button>
-          <button onClick={() => typingForKodi.set(true)}>
-            <IconKeyboard /> <span>Keyboard</span>
-          </button>
+          <div className="remote-keys">
+            <button onClick={() => setPicker('subtitles')} disabled={!active}>
+              <IconSubtitles />{' '}
+              <span>{active && np.subtitlesOn && np.subtitle ? languageName(np.subtitle.language) : active ? 'Subtitles off' : 'Subtitles'}</span>
+            </button>
+            <button onClick={() => setPicker('audio')} disabled={!active}>
+              <IconAudio /> <span>{active && np.audio ? languageName(np.audio.language) : 'Audio'}</span>
+            </button>
+            <button onClick={() => typingForKodi.set(true)}>
+              <IconKeyboard /> <span>Keyboard</span>
+            </button>
+          </div>
         </div>
 
         <div className="volume">
@@ -243,7 +252,6 @@ export function Remote() {
 
         {!kid && <UpNextList tv={tv} />}
       </div>
-      {/* Outside .remote: its children are width-capped, the sheet backdrop must cover the screen. */}
       {picker && <TrackPicker kind={picker} onClose={() => setPicker(null)} />}
       {powerMenu && <PowerMenu playing={!!active} onClose={() => setPowerMenu(false)} />}
       {sleepSheet && <SleepSheet tv={tv} active={!!active} episode={!!np?.showTitle} onClose={() => setSleepSheet(false)} />}

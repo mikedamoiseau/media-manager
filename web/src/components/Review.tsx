@@ -23,7 +23,9 @@ export function Review() {
 
   const todo = useMemo(() => items.filter((c) => c.pr && !c.h && (c.m === 'unmatched' || c.m === 'pending')).sort((a, b) => b.a - a.a), [items]);
   const cats = useMemo(() => [...new Set(todo.map((c) => c.c))], [todo]);
-  const list = cat === 'all' ? todo : todo.filter((c) => c.c === cat);
+  // Matching the last file in a category removes its button. Fall back to the remaining queue.
+  const selected = cats.includes(cat) ? cat : 'all';
+  const list = selected === 'all' ? todo : todo.filter((c) => c.c === selected);
   const pending = todo.filter((c) => c.m === 'pending').length;
 
   const openMatch = async (c: Card) => setMatching(await api.get<Detail>(`/api/items/${c.id}`));
@@ -75,12 +77,12 @@ export function Review() {
         )}
 
         {cats.length > 1 && (
-          <div className="chips pad-x">
-            <button className="chip" aria-selected={cat === 'all'} onClick={() => setCat('all')}>
+          <div className="chips pad-x" role="group" aria-label="Category">
+            <button className="chip" aria-pressed={selected === 'all'} onClick={() => setCat('all')}>
               All <span className="chip-count">{todo.length}</span>
             </button>
             {cats.map((c) => (
-              <button key={c} className="chip" aria-selected={cat === c} onClick={() => setCat(c)}>
+              <button key={c} className="chip" aria-pressed={selected === c} onClick={() => setCat(c)}>
                 {categoryLabel(c)} <span className="chip-count">{todo.filter((x) => x.c === c).length}</span>
               </button>
             ))}

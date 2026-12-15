@@ -1,60 +1,70 @@
 import { useEffect, useState } from 'react';
 import { useLocation } from 'wouter';
 import { api } from '../api.ts';
-import { useStore, nowPlaying, nowPlayingError, status, tvChoice, useTv } from '../store.ts';
+import { useStore, nowPlaying, status, tvChoice, useKids, useTv } from '../store.ts';
 import type { NowPlaying } from '../types.ts';
 import { send } from './Remote.tsx';
+import { TvIcon } from './TvIcon.tsx';
 import { Sheet } from './Sheet.tsx';
-import { IconCheck, IconDown, IconPause, IconPlay, IconTv } from './icons.tsx';
+import { IconCheck, IconDown, IconPause, IconPlay } from './icons.tsx';
 
-/**
- * The bar above the tabs: this device's TV and what it plays. Tap it for the remote, ▾ for another TV.
- * On the Remote, whose card shows what plays, it is only there to switch TV.
- */
+/** Only playback needs a second row on a phone. The TV switch always lives beside the tabs. */
 export function TvBar({ onRemote }: { onRemote: boolean }) {
-  const st = useStore(status);
   const tv = useTv();
   const np = useStore(nowPlaying);
-  const error = useStore(nowPlayingError);
   const [, navigate] = useLocation();
-  const [picking, setPicking] = useState(false);
-  const several = (st?.tvs.length ?? 0) > 1;
-  if (!tv || (onRemote && !several)) return null;
-  const active = !onRemote && !!np?.active;
-  const playing = active && (np.speed ?? 0) !== 0;
-  const pct = active && np.total ? ((np.time ?? 0) / np.total) * 100 : 0;
-  const state = onRemote ? '' : error ? 'Not answering' : np ? 'Ready' : '';
+  if (!tv) return null;
+  const playing = (np?.speed ?? 0) !== 0;
+  const pct = np?.total ? ((np.time ?? 0) / np.total) * 100 : 0;
   return (
     <>
-      <div className="np-bar">
-        <button className="np-bar-main" onClick={() => (onRemote ? setPicking(true) : navigate('/remote'))}>
-          {active ? <span className="np-live" aria-hidden="true" /> : <IconTv size={18} />}
-          <span className="np-bar-text">
-            <strong>{active ? np.title : tv.name}</strong>
-            {active ? <span>{np.showTitle ? `${tv.name}, ${np.showTitle}` : tv.name}</span> : state && <span>{state}</span>}
-          </span>
-        </button>
-        {active && (
+      {!onRemote && np?.active && (
+        <div className="np-bar">
+          <button className="np-bar-main" onClick={() => navigate('/remote')}>
+            <span className="sr-only">Open remote for {tv.name}</span>
+            <span className="np-live" aria-hidden="true" />
+            <span className="np-bar-text">
+              <strong>{np.title || 'Now playing'}</strong>
+              {np.showTitle && <span>{np.showTitle}</span>}
+            </span>
+          </button>
           <button className="icon-btn" onClick={() => void send('playpause')} aria-label={playing ? 'Pause' : 'Play'}>
             {playing ? <IconPause /> : <IconPlay />}
           </button>
-        )}
-        {several && (
-          <button className="icon-btn" onClick={() => setPicking(true)} aria-label={`Control another TV (now ${tv.name})`}>
-            <IconDown />
-          </button>
-        )}
-        {active && <span className="np-bar-progress" style={{ width: `${pct}%` }} />}
-      </div>
+          <span className="np-bar-progress" style={{ width: `${pct}%` }} />
+        </div>
+      )}
+      <TvSwitch />
+    </>
+  );
+}
+
+export function TvSwitch({ inGuide = false }: { inGuide?: boolean }) {
+  const tv = useTv();
+  const [picking, setPicking] = useState(false);
+  if (!tv) return null;
+  return (
+    <>
+      <button
+        className={inGuide ? 'live-tv-chip' : 'tv-switch'}
+        onClick={() => setPicking(true)}
+        aria-label={`Choose TV, currently ${tv.name}`}
+        aria-haspopup="dialog"
+        aria-expanded={picking}
+      >
+        <TvIcon tv={tv} />
+        <IconDown size={14} />
+      </button>
       {picking && <TvPicker onClose={() => setPicking(false)} />}
     </>
   );
 }
 
 /** The TVs, each with what it plays: the one tapped is the one this device controls from now on. */
-export function TvPicker({ onClose }: { onClose: () => void }) {
+function TvPicker({ onClose }: { onClose: () => void }) {
   const st = useStore(status);
   const tv = useTv();
+  const kid = useKids();
   const tvs = st?.tvs ?? [];
   // What each TV plays, asked when the list opens.
   const [now, setNow] = useState<Record<string, NowPlaying | 'off'>>({});
@@ -77,7 +87,8 @@ export function TvPicker({ onClose }: { onClose: () => void }) {
       <ul className="tracks" role="radiogroup" aria-label="TVs">
         {tvs.map((t) => {
           const np = now[t.id];
-          const line = np === undefined ? '' : np === 'off' ? 'Not answering' : np.active ? `Playing ${np.title ?? 'something'}` : 'Ready';
+          const line = np === undefined ? 'Checking…' : np === 'off' ? 'Not answering' : !np.active ? 'Ready'
+            : [np.speed === 0 ? 'Paused' : 'Playing', np.title].filter(Boolean).join(' · ');
           return (
             <li key={t.id}>
               <button
@@ -89,10 +100,10 @@ export function TvPicker({ onClose }: { onClose: () => void }) {
                   onClose();
                 }}
               >
-                <IconTv size={20} />
+                <TvIcon tv={t} />
                 <span className="track-text">
                   <span className="track-label">{t.name}</span>
-                  <span className="track-detail">{line || ' '}</span>
+                  <span className="track-detail">{line}</span>
                 </span>
                 {t.id === tv?.id && <IconCheck size={20} className="track-end" />}
               </button>
@@ -100,7 +111,7 @@ export function TvPicker({ onClose }: { onClose: () => void }) {
           );
         })}
       </ul>
-      <p className="hint">Add, rename or remove TVs in Settings.</p>
+      {!kid && <p className="hint">Change TV icons in Settings → TVs.</p>}
     </Sheet>
   );
 }

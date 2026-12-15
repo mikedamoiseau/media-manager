@@ -115,7 +115,7 @@ export function LiveTvSettings({ activity, sources, onSources }: { activity: Rea
   };
 
   return (
-    <section className="panel">
+    <section id="settings-live" className="panel" tabIndex={-1}>
       <h2>Live TV</h2>
       <p className="muted">The channels both TVs get, in this order (their numbers on the TV), and the guide each one shows in the app.</p>
       {live?.file === 'not_mounted' && <p className="error-text">The NAS isn't mounted: the TVs keep the old list.</p>}

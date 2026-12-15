@@ -2,7 +2,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb, getSettings, saveSettings, type KodiTv } from '../server/db.ts';
 import { pickTv, handoffTv, addTv, editTv, removeTv, publicTvs, firstTvChanged, firstRun } from '../server/tvs.ts';
-import { chosenTv } from '../web/src/tvs.ts';
+import { chosenTv, tvIcon } from '../web/src/tvs.ts';
+
+test('TV icons use device or room names and respect local overrides', () => {
+  assert.equal(tvIcon(' Living room '), 'pi');
+  assert.equal(tvIcon('Bedroom'), 'mi');
+  assert.equal(tvIcon('Office Raspberry Pi 5'), 'pi');
+  assert.equal(tvIcon('Mi Box S'), 'mi');
+  assert.equal(tvIcon('Cinema'), 'initials');
+  assert.equal(tvIcon('Bedroom', 'pi'), 'pi');
+  assert.equal(tvIcon('Living room', 'initials'), 'initials');
+});
 
 const living: KodiTv = { id: 'tv1', name: 'Living room', host: '192.168.0.20', port: 8080, user: 'kodi', pass: '', pathPrefix: 'smb://nas/video/MEDIA' };
 const bedroom: KodiTv = { id: 'tv2', name: 'Bedroom', host: '192.168.0.32', port: 8080, user: 'kodi', pass: 'secret', pathPrefix: '' };

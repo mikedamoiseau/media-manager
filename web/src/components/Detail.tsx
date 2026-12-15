@@ -61,6 +61,26 @@ export async function playOnKodi(itemId: number, episodeId?: number, label?: str
   }
 }
 
+/** A missing backdrop falls back to the poster, then to a compact heading. */
+export function Backdrop({ backdrop, poster }: { backdrop: string | null; poster: string | null }) {
+  const [failed, setFailed] = useState(false);
+  const src = failed ? poster : backdrop || poster;
+  if (!src) return null;
+  return (
+    <div className="detail-backdrop" aria-hidden="true">
+      <img
+        src={src}
+        alt=""
+        className={src === poster ? 'blurred' : undefined}
+        onError={(e) => {
+          if (src !== poster) setFailed(true);
+          else e.currentTarget.hidden = true;
+        }}
+      />
+    </div>
+  );
+}
+
 /** The YouTube trailer, shown under the actions. onTv plays it on Kodi instead. */
 export function Trailer({ videoId, onTv }: { videoId: string; onTv?: () => Promise<unknown> }) {
   return (
@@ -194,9 +214,9 @@ export function DetailView({ id, onClose }: { id: number; onClose: () => void })
   const dialogOpen = useRef(dialog);
   dialogOpen.current = dialog;
   useEffect(() => {
-    ref.current?.focus();
+    ref.current?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !dialogOpen.current) close.current();
+      if (e.key === 'Escape' && !dialogOpen.current && !document.querySelector('.whos, .code-pad')) close.current();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -249,9 +269,7 @@ export function DetailView({ id, onClose }: { id: number; onClose: () => void })
 
       {d && t && (
         <>
-          <div className="detail-backdrop" aria-hidden="true">
-            {d.backdrop ? <img src={d.backdrop} alt="" /> : d.poster ? <img src={d.poster} alt="" className="blurred" /> : null}
-          </div>
+          <Backdrop backdrop={d.backdrop} poster={d.poster} />
 
           <div className="detail-hero">
             {kid ? (

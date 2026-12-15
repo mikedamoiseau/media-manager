@@ -36,7 +36,7 @@ async function request<T>(method: string, url: string, body?: unknown, headers: 
   try {
     res = await fetch(url, init);
   } catch {
-    throw new ApiError(0, 'Cannot reach the media server. Is the Mac awake?');
+    throw new ApiError(0, 'Cannot reach the media server. Check your home network and try again.');
   }
   const text = await res.text();
   const data = text ? JSON.parse(text) : null;

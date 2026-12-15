@@ -4,7 +4,7 @@ import { useStore, prefs, status, toast } from '../store.ts';
 import { displayTitle, plotLang, formatRuntime, formatDay, countryName } from '../search.ts';
 import type { FilmDetail } from '../types.ts';
 import { Poster } from './Poster.tsx';
-import { LangSwitch, Trailer, People } from './Detail.tsx';
+import { Backdrop, LangSwitch, Trailer, People } from './Detail.tsx';
 import { ProfileBadge } from './WhosWatching.tsx';
 import { IconBack, IconYoutube, IconCheck, IconEye, IconEyeOff, IconFilm, IconBell } from './icons.tsx';
 import { useOpenTitle } from '../nav.ts';
@@ -47,9 +47,9 @@ export function FilmView({ id, onClose }: { id: number; onClose: () => void }) {
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
-    ref.current?.focus();
+    ref.current?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close.current();
+      if (e.key === 'Escape' && !document.querySelector('.whos, .code-pad')) close.current();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -96,9 +96,7 @@ export function FilmView({ id, onClose }: { id: number; onClose: () => void }) {
 
       {d && t && (
         <>
-          <div className="detail-backdrop" aria-hidden="true">
-            {d.backdrop ? <img src={d.backdrop} alt="" /> : d.poster ? <img src={d.poster} alt="" className="blurred" /> : null}
-          </div>
+          <Backdrop backdrop={d.backdrop} poster={d.poster} />
 
           <div className="detail-hero">
             <div className="detail-poster">

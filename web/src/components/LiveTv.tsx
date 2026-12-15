@@ -3,9 +3,9 @@ import { useLocation } from 'wouter';
 import { api } from '../api.ts';
 import { useStore, status, useTv, useKids } from '../store.ts';
 import { ProfileBadge } from './WhosWatching.tsx';
-import { TvPicker } from './TvBar.tsx';
+import { TvSwitch } from './TvBar.tsx';
 import { Sheet } from './Sheet.tsx';
-import { IconDevice, IconDown, IconInfo, IconPlay } from './icons.tsx';
+import { IconDevice, IconInfo, IconPlay } from './icons.tsx';
 import { isIOS, vlcBack, VLC_APP_STORE } from '../vlc.ts';
 import { liveView, nowAndNext, gridSpan, gridStart, gridFrom, liveVlcHref, listName, listsIn, hm, type LiveView } from '../liveTv.ts';
 import { playChannel } from '../livePlay.ts';
@@ -68,7 +68,6 @@ export function LiveTv() {
   const st = useStore(status);
   const lastAt = st?.live.lastAt;
   const tv = useTv();
-  const [picking, setPicking] = useState(false);
   // A kids profile: the channels for kids (the server sends no others), on the TV only.
   const kid = useKids();
   const [channels, setChannels] = useState<LiveChannel[] | null>(null);
@@ -219,13 +218,8 @@ export function LiveTv() {
                 </button>
               ))}
             </div>
-            {/* A phone on its side has no TV bar: the TV a channel starts on, here. */}
-            {tv && (
-              <button className="live-tv-chip" disabled={(st?.tvs.length ?? 0) < 2} onClick={() => setPicking(true)} aria-label={`Channels start on ${tv.name}: another TV`}>
-                {tv.name}
-                {(st?.tvs.length ?? 0) > 1 && <IconDown size={16} />}
-              </button>
-            )}
+            {/* The section tabs are hidden in the full-screen guide. */}
+            <TvSwitch inGuide />
             <ProfileBadge />
           </div>
         </div>
@@ -247,7 +241,6 @@ export function LiveTv() {
           </div>
         )}
       </header>
-      {picking && <TvPicker onClose={() => setPicking(false)} />}
       <div className={`scroller live-scroll live-${view}`} ref={scroller} onScroll={onScroll}>
         {body}
       </div>

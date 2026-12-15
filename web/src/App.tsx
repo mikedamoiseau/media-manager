@@ -62,11 +62,7 @@ export function App() {
     else navigate((tabs.find((t) => t.key === lastTab.current) ?? tabs[0]!).path, { replace: true });
   };
 
-  useEffect(() => {
-    document.body.classList.toggle('has-overlay', !!params || onYear);
-  }, [params, onYear]);
-
-  // Kids mode has no Live TV, To review, Settings, film pages (films not on the NAS), sets' pages or the rows of other films: back to the library.
+  // Kids mode has its own live channels and library, without review, settings or off-NAS films.
   const offLimits =
     kids && (tab === 'review' || tab === 'settings' || !!filmParams || location.startsWith('/set/') || (location.startsWith('/row/') && !rowOf(location, true)));
   useEffect(() => {
@@ -86,7 +82,7 @@ export function App() {
   return (
     <div className={`app${kids ? ' is-kids' : ''}${tab === 'live' && !params ? ' on-live' : ''}`}>
       {!isOnline && <div className="offline">Reconnecting to the media server…</div>}
-      <main className="pages">
+      <main className="pages" inert={!!params || onYear}>
         <section className="page" hidden={tab !== 'library'}>
           <Library active={tab === 'library' && !params} />
         </section>
@@ -108,8 +104,8 @@ export function App() {
       {titleParams && <DetailView key={`${titleParams.id}-${choice}`} id={Number(titleParams.id)} onClose={closeDetail} />}
       {filmParams && !kids && <FilmView key={filmParams.id} id={Number(filmParams.id)} onClose={closeDetail} />}
 
-      <footer className="chrome">
-        {!kids && <TvBar onRemote={tab === 'remote'} />}
+      <div className="chrome">
+        <span className="wordmark"><IconPlay size={26} />Cinémathèque</span>
         <nav className="tabbar" aria-label="Sections">
           {tabs.map(({ key, path, label, Icon }) => (
             <button
@@ -119,7 +115,8 @@ export function App() {
               onClick={() => {
                 if (tab === key && !params && location === path) {
                   // Second tap on the active tab scrolls back to the top, like iOS.
-                  document.querySelector(`.page:not([hidden]) .scroller`)?.scrollTo({ top: 0, behavior: 'smooth' });
+                  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+                  document.querySelector('.page:not([hidden]) .scroller')?.scrollTo({ top: 0, behavior: reduceMotion ? 'instant' : 'smooth' });
                 } else navigate(path);
               }}
             >
@@ -129,7 +126,8 @@ export function App() {
             </button>
           ))}
         </nav>
-      </footer>
+        {!kids && <TvBar onRemote={tab === 'remote' && !params} />}
+      </div>
       {!kids && <KodiKeyboard />}
       {year && !year.asked && me && tab === 'library' && !params && !onYear && <YearQuestion year={year} me={me} />}
       {onYear && <YearStory onClose={closeDetail} />}
