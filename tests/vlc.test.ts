@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mediaUrl, vlcLink, episodeName, handoffLink } from '../web/src/vlc.ts';
+import { mediaUrl, vlcLink, vlcBy, vlcPlaylistFile, episodeName, handoffLink } from '../web/src/vlc.ts';
 
 const origin = 'http://192.168.0.29:8642';
 
@@ -50,4 +50,37 @@ test("VLC's progress is the profile's of the device that sent it there", () => {
   assert.equal(mediaUrl(origin, 'item', 1901, 'Rocky.mkv', 3), `${origin}/api/media/item/1901/Rocky.mkv?p=3`);
   const link = handoffLink(origin, { active: true, title: 'Heat', time: 4325, media: { kind: 'item', id: 7, ext: '.mkv' } }, null, 'k6', 'tv2', 3);
   assert.equal(inner(link), `${origin}/api/handoff/item/7/t4320-vtv2-p3-kk6/Heat.mkv.m3u`);
+});
+
+test('how a device hands a video to VLC: a link on an iPhone or iPad, a playlist file on a computer', () => {
+  const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15';
+  assert.equal(vlcBy('Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15', 5), 'link');
+  assert.equal(vlcBy(mac, 5), 'link', 'an iPad says it is a Mac, with a touch screen');
+  assert.equal(vlcBy(mac, 0), 'file');
+  assert.equal(vlcBy('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', 10), 'file', 'a Windows laptop with a touch screen');
+  assert.equal(vlcBy('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36', 0), 'file');
+  assert.equal(vlcBy('Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36', 5), null);
+});
+
+test('the playlist file a computer opens in VLC: the stream, named like the film or episode', () => {
+  const media = mediaUrl(origin, 'item', 1901, 'Été 85.mkv', 3);
+  const f = vlcPlaylistFile(media, 'Été 85.mkv');
+  assert.equal(f.download, 'Été 85.m3u');
+  const [head, body] = [f.href.slice(0, f.href.indexOf(',')), decodeURIComponent(f.href.slice(f.href.indexOf(',') + 1))];
+  assert.equal(head, 'data:audio/x-mpegurl;charset=utf-8');
+  assert.equal(body, `#EXTM3U\n#EXTINF:-1,Été 85\n${media}\n`);
+});
+
+test('a title with dots but no file extension keeps its whole name in the playlist', () => {
+  // A series folder has no extension to take off: "Mr. Robot" is not "Mr".
+  assert.equal(vlcPlaylistFile(`${origin}/x`, 'Mr. Robot').download, 'Mr. Robot.m3u');
+  assert.equal(vlcPlaylistFile(`${origin}/x`, 'S.W.A.T.').download, 'S.W.A.T..m3u');
+  assert.equal(vlcPlaylistFile(`${origin}/x`, 'Dark S01E02.mp4').download, 'Dark S01E02.m3u');
+  assert.equal(vlcPlaylistFile(`${origin}/x`, 'Love.com').download, 'Love.com.m3u');
+  assert.equal(vlcPlaylistFile(`${origin}/x`, 'Dark S01E03.M2TS').download, 'Dark S01E03.m3u');
+});
+
+test('a line break in a name adds no line to the playlist', () => {
+  const body = decodeURIComponent(vlcPlaylistFile(`${origin}/x`, 'Heat\r\n#EXTVLCOPT:y.mkv').href.split(',').slice(1).join(','));
+  assert.equal(body, `#EXTM3U\n#EXTINF:-1,Heat #EXTVLCOPT:y\n${origin}/x\n`);
 });

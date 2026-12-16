@@ -32,7 +32,7 @@ export function yearRoutes(api: Hono, svc: Service, who: (c: Context) => number,
     const year = yearOf(c, now);
     if (year === undefined) return c.json({ error: 'Pick a year' }, 400);
     const profile = who(c);
-    const tvNames = new Map([...svc.tvs().map((t) => [t.id, t.name] as const), ['phone', 'On the phone'] as const]);
+    const tvNames = new Map([...svc.tvs().map((t) => [t.id, t.name] as const), ['phone', 'In VLC'] as const]);
     const y = year === null ? null : yearInFilm(db, profile, year, now, tvNames, sees(c));
     if (!y) return c.json({ error: 'Nothing to show' }, 404);
     if (y.actor) y.actor.photo = await photoOf(y.actor.name, now);

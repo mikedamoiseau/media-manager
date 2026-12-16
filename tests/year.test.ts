@@ -8,7 +8,7 @@ import { MIN_WATCHED, yearInFilm, yearToShow } from '../server/yearInFilm.ts';
 /** Local time, as the year and its hours are. */
 const at = (month: number, day: number, hour = 20, minute = 0, year = 2026) => new Date(year, month, day, hour, minute).getTime();
 const NOW = at(11, 15);
-const TVS = new Map([['tv1', 'Living room'], ['tv2', 'Bedroom'], ['phone', 'On the phone']]);
+const TVS = new Map([['tv1', 'Living room'], ['tv2', 'Bedroom'], ['phone', 'In VLC']]);
 
 let paths = 0;
 /** A film or series matched on TMDB (a second item of the same `tmdb`: another copy, another season's folder). */
@@ -157,7 +157,7 @@ test('which TV: logged plays only, named, since the first one', () => {
   // Left open when the app stopped; Kodi said later it was watched.
   play(db, { item: f, at: at(10, 6), device: 'tv2', minutes: null, reached: 1, finished: true, estimated: true });
   const y = yearInFilm(db, 1, 2026, NOW, TVS)!;
-  assert.deepEqual(y.tvs, { since: at(9, 30), rows: [{ name: 'Living room', n: 2 }, { name: 'On the phone', n: 1 }] });
+  assert.deepEqual(y.tvs, { since: at(9, 30), rows: [{ name: 'Living room', n: 2 }, { name: 'In VLC', n: 1 }] });
 });
 
 test('which TV: since the log began, said only while it began that year', () => {

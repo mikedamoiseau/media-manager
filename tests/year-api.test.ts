@@ -107,3 +107,11 @@ test("a kids profile's year: only the titles kids mode shows it", async (t) => {
   assert.deepEqual([actor.name, actor.titles.map((x) => x.itemId)], ['Toon', [shown[0], shown[1]]], 'the copy the kid may open, not the one gone');
   assert.equal((await s.call('POST', '/year/asked', kid)).status, 204);
 });
+
+test("what a phone or a computer played is called by its player, not by the device", async (t) => {
+  const s = setup(t, at(11, 2));
+  saveSettings(s.db, { kodiTvs: [{ id: 'tv1', name: 'Living room', host: '127.0.0.1', port: 9, user: '', pass: '', pathPrefix: '' }] });
+  s.db.prepare("UPDATE plays SET device = 'phone' WHERE id = (SELECT MAX(id) FROM plays)").run();
+  const tvs = (await s.call('GET', '/year')).json.tvs as { rows: Array<{ name: string; n: number }> };
+  assert.deepEqual(tvs.rows, [{ name: 'Living room', n: 2 }, { name: 'In VLC', n: 1 }]);
+});

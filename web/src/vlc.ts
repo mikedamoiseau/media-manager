@@ -3,8 +3,19 @@ import type { NowPlaying } from './types.ts';
 const nav = globalThis.navigator as { userAgent?: string; maxTouchPoints?: number } | undefined;
 const ua = nav?.userAgent ?? '';
 
-/** iPhone, iPod, or iPad (which reports itself as a Mac with a touch screen). */
-export const isIOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && (nav?.maxTouchPoints ?? 0) > 1);
+/**
+ * How a device hands a video to VLC. 'link': iPhone, iPod, or iPad (which reports itself as a Mac with a
+ * touch screen), whose VLC opens links (vlcLink). 'file': a computer, whose VLC has no such link but opens
+ * a playlist file (vlcPlaylistFile). null: neither (Android).
+ */
+export function vlcBy(userAgent: string, touchPoints: number): 'link' | 'file' | null {
+  if (/iPhone|iPad|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && touchPoints > 1)) return 'link';
+  return /Android/.test(userAgent) ? null : 'file';
+}
+
+const by = vlcBy(ua, nav?.maxTouchPoints ?? 0);
+export const isIOS = by === 'link';
+export const isComputer = by === 'file';
 
 /** An iPad (iPadOS reports itself as a Mac with a touch screen). */
 export const isTablet = /iPad/.test(ua) || (/Macintosh/.test(ua) && (nav?.maxTouchPoints ?? 0) > 1);
@@ -44,6 +55,18 @@ export function handoffUrl(
  */
 export function vlcLink(url: string, back: string | null): string {
   return `vlc-x-callback://x-callback-url/stream?url=${encodeURIComponent(url)}${back ? `&x-success=${encodeURIComponent(back)}` : ''}`;
+}
+
+// As the scanner's (server/parse.ts): what else follows a dot is the title's ("Love.com").
+const VIDEO_EXT = /\.(mkv|mp4|avi|mov|m4v|wmv|mpe?g|ts|m2ts|divx|flv|webm|iso|vob|ogm|rmvb)$/i;
+
+/**
+ * A playlist file of one video, made in the page: what a computer downloads and opens in VLC.
+ * `name` is the one in the media URL; the file goes without its video extension.
+ */
+export function vlcPlaylistFile(url: string, name: string): { href: string; download: string } {
+  const title = name.replace(VIDEO_EXT, '').replace(/[\r\n]+/g, ' ');
+  return { href: `data:audio/x-mpegurl;charset=utf-8,${encodeURIComponent(`#EXTM3U\n#EXTINF:-1,${title}\n${url}\n`)}`, download: `${title}.m3u` };
 }
 
 /** What VLC shows for an episode: "Show S01E05.mkv", or the file name when it has no number. */
@@ -86,3 +109,4 @@ export function vlcBack(): string | null {
 }
 
 export const VLC_APP_STORE = 'https://apps.apple.com/app/id650377962';
+export const VLC_DOWNLOAD = 'https://www.videolan.org/vlc/';

@@ -11,7 +11,7 @@ import { PosterPicker } from './PosterPicker.tsx';
 import { ProfileBadge } from './WhosWatching.tsx';
 import { IconBack, IconPlay, IconYoutube, IconTv, IconCheck, IconImage, IconLink, IconEye, IconEyeOff, IconDevice, IconThumbUp, IconThumbDown, IconListPlus } from './icons.tsx';
 import { addToUpNext } from './UpNext.tsx';
-import { isIOS, mediaUrl, vlcLink, vlcBack, episodeName, VLC_APP_STORE } from '../vlc.ts';
+import { isIOS, isComputer, mediaUrl, vlcLink, vlcPlaylistFile, vlcBack, episodeName, VLC_APP_STORE, VLC_DOWNLOAD } from '../vlc.ts';
 import { TitleTile, MissingTile } from './Library.tsx';
 import { KidsForTitle } from './Kids.tsx';
 import { useOpenTitle, useOpenSet, useShowPerson } from '../nav.ts';
@@ -41,6 +41,12 @@ function readFlag(key: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** The link that plays a video in VLC on this device: VLC's own on an iPhone or iPad, a playlist file on a computer. */
+function vlcHref(kind: 'item' | 'episode', id: number, name: string): { href: string; download?: string } {
+  const url = mediaUrl(location.origin, kind, id, name, profileChoice.get() ?? undefined);
+  return isComputer ? vlcPlaylistFile(url, name) : { href: vlcLink(url, vlcBack()) };
 }
 
 function writeFlag(key: string): void {
@@ -238,6 +244,12 @@ export function DetailView({ id, onClose }: { id: number; onClose: () => void })
   const [vlcSeen, setVlcSeen] = useState(() => readFlag('mm.vlcOpened'));
   // VLC opening hides this page; once it has, the "needs the VLC app" hint is no longer needed.
   const watchVlcLaunch = () => {
+    if (isComputer) {
+      // Nothing tells the page whether VLC opened: the hint stays on this page, and is gone from the next.
+      writeFlag('mm.vlcOpened');
+      toast('Open the downloaded playlist to start VLC');
+      return;
+    }
     const onHide = () => {
       if (document.visibilityState !== 'hidden') return;
       writeFlag('mm.vlcOpened');
@@ -317,8 +329,8 @@ export function DetailView({ id, onClose }: { id: number; onClose: () => void })
                 {filmQueued ? 'In Up next' : 'Up next'}
               </button>
             )}
-            {isIOS && phoneCopy && (
-              <a className="btn big" href={vlcLink(mediaUrl(location.origin, 'item', phoneCopy.id, phoneName, profileChoice.get() ?? undefined), vlcBack())} onClick={watchVlcLaunch}>
+            {(isIOS || isComputer) && phoneCopy && (
+              <a className="btn big" {...vlcHref('item', phoneCopy.id, phoneName)} onClick={watchVlcLaunch}>
                 <IconDevice size={20} />
                 Play in VLC
               </a>
@@ -346,6 +358,16 @@ export function DetailView({ id, onClose }: { id: number; onClose: () => void })
                 VLC app
               </a>
               .
+            </p>
+          )}
+          {isComputer && phoneCopy && !vlcSeen && (
+            <p className="hint pad">
+              Play in VLC downloads a small playlist: open it to watch {d.episodes.length ? 'the episode' : 'the film'} on this computer with all its audio and subtitle
+              tracks. It needs the free{' '}
+              <a href={VLC_DOWNLOAD} target="_blank" rel="noreferrer">
+                VLC app
+              </a>
+              . If another app opens it, make VLC the default for .m3u files.
             </p>
           )}
           {!present && <p className="hint pad">This one is in your sheet but its file isn't on the NAS anymore.</p>}
@@ -382,7 +404,7 @@ export function DetailView({ id, onClose }: { id: number; onClose: () => void })
                 itemId={d.id}
                 episodes={d.episodes}
                 kodiReady={kodiReady && episodesHere}
-                vlc={isIOS && episodesHere && !kid ? { show: t.main, onOpen: watchVlcLaunch } : null}
+                vlc={(isIOS || isComputer) && episodesHere && !kid ? { show: t.main, onOpen: watchVlcLaunch } : null}
                 onQueue={!kid && tv && kodiReady && episodesHere ? (e) => void addToUpNext(tv.name, d.id, e.id) : undefined}
               />
             )}
@@ -642,7 +664,7 @@ function Episodes({
   itemId: number;
   episodes: Episode[];
   kodiReady: boolean;
-  /** each episode can also go to VLC on the phone */
+  /** each episode can also go to VLC on this device */
   vlc: { show: string; onOpen: () => void } | null;
   /** each episode can also go to Up next */
   onQueue?: (e: Episode) => void;
@@ -688,7 +710,7 @@ function Episodes({
             {vlc && (
               <a
                 className="ep-vlc"
-                href={vlcLink(mediaUrl(location.origin, 'episode', e.id, episodeName(vlc.show, e), profileChoice.get() ?? undefined), vlcBack())}
+                {...vlcHref('episode', e.id, episodeName(vlc.show, e))}
                 onClick={vlc.onOpen}
                 aria-label={`Play ${e.title ?? e.name} in VLC`}
               >

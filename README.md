@@ -14,7 +14,7 @@ Built for one household's setup: a Synology share mounted on a Mac, a Kodi box o
 
 **Play**
 - *Play on TV* sends the file to Kodi and resumes where you stopped.
-- *Play in VLC* streams the original file to the phone, with every audio and subtitle track.
+- *Play in VLC* streams the original file to the phone, with every audio and subtitle track. On a computer it downloads a small playlist to open in VLC.
 - Trailers play in the app, or on the TV through Kodi's YouTube add-on.
 - A Kodi remote: d-pad, play/pause, seek, volume, subtitle and audio tracks, and a now-playing bar.
 - Tap the device icon beside the tabs to see room names and switch TVs. Change the icons for this device in *Settings → TVs*.

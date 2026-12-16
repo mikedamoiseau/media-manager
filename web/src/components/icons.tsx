@@ -1,5 +1,5 @@
 import type { SVGProps } from 'react';
-import { isTablet } from '../vlc.ts';
+import { isComputer, isTablet } from '../vlc.ts';
 
 type P = SVGProps<SVGSVGElement> & { size?: number };
 
@@ -155,13 +155,19 @@ export const IconEyeOff = (p: P) => (
     <path d="M9.9 9.9a2.8 2.8 0 0 0 4.2 4.2" />
   </svg>
 );
-/** This device: a tablet on the iPad, a phone otherwise. */
-export const IconDevice = (p: P) => (
-  <svg {...base(p)}>
-    {isTablet ? <rect x="4" y="2.5" width="16" height="19" rx="2" /> : <rect x="6.5" y="2.5" width="11" height="19" rx="2.5" />}
-    <path d="M10.5 18.5h3" />
-  </svg>
-);
+/** This device: a computer, a tablet on the iPad, a phone otherwise. */
+export const IconDevice = (p: P) =>
+  isComputer ? (
+    <svg {...base(p)}>
+      <rect x="4.5" y="4.5" width="15" height="11" rx="1.5" />
+      <path d="M2 19.5h20" />
+    </svg>
+  ) : (
+    <svg {...base(p)}>
+      {isTablet ? <rect x="4" y="2.5" width="16" height="19" rx="2" /> : <rect x="6.5" y="2.5" width="11" height="19" rx="2.5" />}
+      <path d="M10.5 18.5h3" />
+    </svg>
+  );
 
 export const IconPower = (p: P) => (
   <svg {...base(p)}>
