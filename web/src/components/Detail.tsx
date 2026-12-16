@@ -9,9 +9,10 @@ import { Poster } from './Poster.tsx';
 import { MatchDialog } from './MatchDialog.tsx';
 import { PosterPicker } from './PosterPicker.tsx';
 import { ProfileBadge } from './WhosWatching.tsx';
-import { IconBack, IconPlay, IconYoutube, IconTv, IconCheck, IconImage, IconLink, IconEye, IconEyeOff, IconDevice, IconThumbUp, IconThumbDown, IconListPlus } from './icons.tsx';
+import { IconBack, IconPlay, IconYoutube, IconTv, IconCheck, IconImage, IconLink, IconEye, IconEyeOff, IconVlc, IconThumbUp, IconThumbDown, IconListPlus } from './icons.tsx';
 import { addToUpNext } from './UpNext.tsx';
-import { isIOS, isComputer, mediaUrl, vlcLink, vlcPlaylistFile, vlcBack, episodeName, VLC_APP_STORE, VLC_DOWNLOAD } from '../vlc.ts';
+import { PlayButton } from './PlayButton.tsx';
+import { isIOS, isComputer, mediaUrl, vlcLink, vlcPlaylistFile, vlcBack, episodeName, playPlace, resumeAt, resumeLink, VLC_APP_STORE, VLC_DOWNLOAD } from '../vlc.ts';
 import { TitleTile, MissingTile } from './Library.tsx';
 import { KidsForTitle } from './Kids.tsx';
 import { useOpenTitle, useOpenSet, useShowPerson } from '../nav.ts';
@@ -43,11 +44,16 @@ function readFlag(key: string): boolean {
   }
 }
 
-/** The link that plays a video in VLC on this device: VLC's own on an iPhone or iPad, a playlist file on a computer. */
-function vlcHref(kind: 'item' | 'episode', id: number, name: string): { href: string; download?: string } {
-  const url = mediaUrl(location.origin, kind, id, name, profileChoice.get() ?? undefined);
-  return isComputer ? vlcPlaylistFile(url, name) : { href: vlcLink(url, vlcBack()) };
+/** The link that plays a video in VLC on this device, from `start` seconds in: VLC's own on an iPhone or iPad, a playlist file on a computer. */
+function vlcHref(kind: 'item' | 'episode', id: number, name: string, start: number): { href: string; download?: string } {
+  const profile = profileChoice.get() ?? undefined;
+  const url = mediaUrl(location.origin, kind, id, name, profile);
+  if (isComputer) return vlcPlaylistFile(url, name, start);
+  return { href: start ? resumeLink(location.origin, kind, id, name, start, vlcBack(), Date.now().toString(36), profile) : vlcLink(url, vlcBack()) };
 }
+
+const vlcEpisodeHref = (show: string, e: Episode, runtime: number | null) =>
+  vlcHref('episode', e.id, episodeName(show, e), resumeAt(e.at, e.runtime ?? runtime));
 
 function writeFlag(key: string): void {
   try {
@@ -184,7 +190,7 @@ export function DetailView({ id, onClose }: { id: number; onClose: () => void })
   const [err, setErr] = useState<string | null>(null);
   const [trailer, setTrailer] = useState(false);
   const [dialog, setDialog] = useState<'match' | 'poster' | null>(null);
-  const { titleLang } = useStore(prefs);
+  const { titleLang, playOn } = useStore(prefs);
   // What you look at steers the suggestions (the server ignores repeats within minutes).
   const noteActivity = (kind: 'open' | 'trailer') => void api.post(`/api/items/${id}/activity`, { kind }).catch(() => {});
   useEffect(() => noteActivity('open'), [id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -204,12 +210,16 @@ export function DetailView({ id, onClose }: { id: number; onClose: () => void })
 
   useEffect(() => {
     let alive = true;
-    api
-      .get<Detail>(`/api/items/${id}`)
-      .then((r) => alive && setD(r))
-      .catch((e: ApiError) => alive && setErr(e.message));
+    const load = () => api.get<Detail>(`/api/items/${id}`).then((r) => alive && setD(r));
+    load().catch((e: ApiError) => alive && setErr(e.message));
+    // Coming back, as from VLC: Resume goes on from where it stopped.
+    const back = () => void (document.visibilityState === 'visible' && load().catch(() => {}));
+    window.addEventListener('focus', back);
+    document.addEventListener('visibilitychange', back);
     return () => {
       alive = false;
+      window.removeEventListener('focus', back);
+      document.removeEventListener('visibilitychange', back);
     };
     // Refresh when the library changes underneath (e.g. metadata arrived).
   }, [id, libVersion]);
@@ -241,9 +251,19 @@ export function DetailView({ id, onClose }: { id: number; onClose: () => void })
   // The copy VLC gets: this one when it is on the NAS, else another copy that is.
   const phoneCopy = kid ? undefined : (d?.versions.find((v) => v.id === d.id && v.present) ?? d?.versions.find((v) => v.present));
   const phoneName = phoneCopy && d ? `${displayTitle(d, titleLang).main}${phoneCopy.isDir ? '' : phoneCopy.path.slice(phoneCopy.path.lastIndexOf('.'))}` : '';
+  // A series: the link names the episode, or VLC would be given the next one once this one counts as watched.
+  const nextEp = episodesHere ? d?.episodes.find((e) => e.id === d.next) : undefined;
+  const vlcStart = resumeAt(phoneCopy?.at, d?.runtime ?? null);
+  const vlcHere = (isIOS || isComputer) && !!phoneCopy && (!phoneCopy.isDir || !!nextEp);
+  // Until the TVs are known, the play button waits for them rather than going to VLC.
+  const place = playPlace(playOn, { tv: kodiReady || !st, vlc: vlcHere });
   const [vlcSeen, setVlcSeen] = useState(() => readFlag('mm.vlcOpened'));
+  const [vlcTapped, setVlcTapped] = useState(false);
+  // How VLC works here, once it is what you picked and until it has opened.
+  const vlcHint = vlcHere && !vlcSeen && (vlcTapped || place === 'vlc');
   // VLC opening hides this page; once it has, the "needs the VLC app" hint is no longer needed.
   const watchVlcLaunch = () => {
+    setVlcTapped(true);
     if (isComputer) {
       // Nothing tells the page whether VLC opened: the hint stays on this page, and is gone from the next.
       writeFlag('mm.vlcOpened');
@@ -318,22 +338,30 @@ export function DetailView({ id, onClose }: { id: number; onClose: () => void })
               </p>
             )}
             {present && !bedtime && (
-              <button className="btn primary big" disabled={!kodiReady} onClick={() => void playOnKodi(d.id, undefined, t.main)}>
-                <IconPlay size={20} />
-                {d.d && d.episodes.length ? 'Play next episode' : d.versions.some((v) => v.resume && v.resume > 0.02) ? 'Resume on TV' : 'Play on TV'}
-              </button>
+              <PlayButton
+                place={place}
+                tv={{
+                  name: tv?.name,
+                  label: d.d && d.episodes.length ? 'Play next episode' : `${d.versions.find((v) => v.id === d.id)?.at ? 'Resume' : 'Play'}${vlcHere ? '' : ' on TV'}`,
+                  ready: kodiReady,
+                  play: () => void playOnKodi(d.id, undefined, t.main),
+                }}
+                vlc={
+                  vlcHere && phoneCopy
+                    ? {
+                        ...(nextEp ? vlcEpisodeHref(t.main, nextEp, d.runtime) : vlcHref('item', phoneCopy.id, phoneName, vlcStart)),
+                        label: d.d && d.episodes.length ? 'Play next episode' : vlcStart ? 'Resume' : 'Play',
+                        onOpen: watchVlcLaunch,
+                      }
+                    : null
+                }
+              />
             )}
             {queueId && !bedtime && !kid && tv && (
               <button className="btn big" disabled={!kodiReady || filmQueued} onClick={() => void addToUpNext(tv.name, queueId)}>
                 <IconListPlus size={20} />
                 {filmQueued ? 'In Up next' : 'Up next'}
               </button>
-            )}
-            {(isIOS || isComputer) && phoneCopy && (
-              <a className="btn big" {...vlcHref('item', phoneCopy.id, phoneName)} onClick={watchVlcLaunch}>
-                <IconDevice size={20} />
-                Play in VLC
-              </a>
             )}
             {d.trailer && !kid && (
               <button
@@ -351,18 +379,18 @@ export function DetailView({ id, onClose }: { id: number; onClose: () => void })
             {d.canRate && <Rating itemId={d.id} value={d.rating} onChange={(rating) => setD((x) => x && { ...x, rating })} />}
           </div>
           {present && !bedtime && !kodiReady && <p className="hint pad">Kodi isn't connected yet. Open Settings to find it on your network.</p>}
-          {isIOS && phoneCopy && !vlcSeen && (
+          {isIOS && vlcHint && (
             <p className="hint pad">
-              Play in VLC plays {d.episodes.length ? 'episodes' : 'the film'} on this device with all their audio and subtitle tracks. It needs the free{' '}
+              VLC plays {d.episodes.length ? 'episodes' : 'the film'} on this device with all their audio and subtitle tracks. It needs the free{' '}
               <a href={VLC_APP_STORE} target="_blank" rel="noreferrer">
                 VLC app
               </a>
               .
             </p>
           )}
-          {isComputer && phoneCopy && !vlcSeen && (
+          {isComputer && vlcHint && (
             <p className="hint pad">
-              Play in VLC downloads a small playlist: open it to watch {d.episodes.length ? 'the episode' : 'the film'} on this computer with all its audio and subtitle
+              VLC gets a small playlist, downloaded here: open it to watch {d.episodes.length ? 'the episode' : 'the film'} on this computer with all its audio and subtitle
               tracks. It needs the free{' '}
               <a href={VLC_DOWNLOAD} target="_blank" rel="noreferrer">
                 VLC app
@@ -404,7 +432,7 @@ export function DetailView({ id, onClose }: { id: number; onClose: () => void })
                 itemId={d.id}
                 episodes={d.episodes}
                 kodiReady={kodiReady && episodesHere}
-                vlc={(isIOS || isComputer) && episodesHere && !kid ? { show: t.main, onOpen: watchVlcLaunch } : null}
+                vlc={(isIOS || isComputer) && episodesHere && !kid ? { show: t.main, runtime: d.runtime, onOpen: watchVlcLaunch } : null}
                 onQueue={!kid && tv && kodiReady && episodesHere ? (e) => void addToUpNext(tv.name, d.id, e.id) : undefined}
               />
             )}
@@ -664,8 +692,8 @@ function Episodes({
   itemId: number;
   episodes: Episode[];
   kodiReady: boolean;
-  /** each episode can also go to VLC on this device */
-  vlc: { show: string; onOpen: () => void } | null;
+  /** each episode can also go to VLC on this device; `runtime`: of an episode that has none of its own */
+  vlc: { show: string; runtime: number | null; onOpen: () => void } | null;
   /** each episode can also go to Up next */
   onQueue?: (e: Episode) => void;
 }) {
@@ -710,11 +738,11 @@ function Episodes({
             {vlc && (
               <a
                 className="ep-vlc"
-                {...vlcHref('episode', e.id, episodeName(vlc.show, e))}
+                {...vlcEpisodeHref(vlc.show, e, vlc.runtime)}
                 onClick={vlc.onOpen}
                 aria-label={`Play ${e.title ?? e.name} in VLC`}
               >
-                <IconDevice size={20} />
+                <IconVlc size={20} />
               </a>
             )}
             {onQueue && (

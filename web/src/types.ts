@@ -142,6 +142,8 @@ export interface Version {
   kodiId: number | null;
   watched: boolean;
   resume: number | null;
+  /** how far into it this profile is, on a TV or in VLC (0 to 1); null: not started, or finished */
+  at: number | null;
   matchState: string;
   matchSource: string | null;
 }
@@ -154,6 +156,10 @@ export interface Episode {
   season: number | null;
   episode: number | null;
   title: string | null;
+  /** minutes, from Kodi */
+  runtime: number | null;
+  /** as Version.at */
+  at: number | null;
   watched: boolean;
 }
 
@@ -182,6 +188,8 @@ export interface Detail extends Card {
   candidates: Candidate[];
   versions: Version[];
   episodes: Episode[];
+  /** a series: the episode Play starts */
+  next: number | null;
   /** a film you watched: it can be liked (1) or not (-1), which steers suggestions */
   canRate: boolean;
   rating: 1 | -1 | null;

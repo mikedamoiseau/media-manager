@@ -17,6 +17,11 @@ const by = vlcBy(ua, nav?.maxTouchPoints ?? 0);
 export const isIOS = by === 'link';
 export const isComputer = by === 'file';
 
+/** Where the play button plays: where this device last did (the TV at first), if it can go there. */
+export function playPlace(last: 'tv' | 'vlc' | undefined, can: { tv: boolean; vlc: boolean }): 'tv' | 'vlc' {
+  return can.vlc && (last === 'vlc' || !can.tv) ? 'vlc' : 'tv';
+}
+
 /** An iPad (iPadOS reports itself as a Mac with a touch screen). */
 export const isTablet = /iPad/.test(ua) || (/Macintosh/.test(ua) && (nav?.maxTouchPoints ?? 0) > 1);
 
@@ -62,11 +67,12 @@ const VIDEO_EXT = /\.(mkv|mp4|avi|mov|m4v|wmv|mpe?g|ts|m2ts|divx|flv|webm|iso|vo
 
 /**
  * A playlist file of one video, made in the page: what a computer downloads and opens in VLC.
- * `name` is the one in the media URL; the file goes without its video extension.
+ * `name` is the one in the media URL; the file goes without its video extension. `start`: seconds in.
  */
-export function vlcPlaylistFile(url: string, name: string): { href: string; download: string } {
+export function vlcPlaylistFile(url: string, name: string, start = 0): { href: string; download: string } {
   const title = name.replace(VIDEO_EXT, '').replace(/[\r\n]+/g, ' ');
-  return { href: `data:audio/x-mpegurl;charset=utf-8,${encodeURIComponent(`#EXTM3U\n#EXTINF:-1,${title}\n${url}\n`)}`, download: `${title}.m3u` };
+  const at = start > 0 ? `#EXTVLCOPT:start-time=${start}\n` : '';
+  return { href: `data:audio/x-mpegurl;charset=utf-8,${encodeURIComponent(`#EXTM3U\n#EXTINF:-1,${title}\n${at}${url}\n`)}`, download: `${title}.m3u` };
 }
 
 /** What VLC shows for an episode: "Show S01E05.mkv", or the file name when it has no number. */
@@ -79,6 +85,19 @@ export function episodeName(show: string, e: { name: string; season: number | nu
 
 // Back a little when taking over on the phone, to pick up the thread.
 const HANDOFF_REWIND = 5;
+
+/**
+ * Where VLC resumes, in seconds: `fraction` of the way in (see Version.at), near enough with a runtime in
+ * minutes. 0, the start, when there is nothing to resume or the runtime is unknown.
+ */
+export function resumeAt(fraction: number | null | undefined, runtime: number | null): number {
+  return fraction && fraction > 0.02 && runtime ? Math.max(0, Math.round(fraction * runtime * 60) - HANDOFF_REWIND) : 0;
+}
+
+/** As vlcLink, from `start` seconds in: VLC's links take no time, the handoff playlist does. It stops no TV. */
+export function resumeLink(origin: string, kind: 'item' | 'episode', id: number, name: string, start: number, back: string | null, key: string, profile?: number): string {
+  return vlcLink(handoffUrl(origin, kind, id, { start, tv: 'none', profile }, key, name), back);
+}
 
 /**
  * VLC on the phone taking over from the TV: a few seconds before where the TV is, with its audio and

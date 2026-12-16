@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mediaUrl, vlcLink, vlcBy, vlcPlaylistFile, episodeName, handoffLink } from '../web/src/vlc.ts';
+import { mediaUrl, vlcLink, vlcBy, vlcPlaylistFile, playPlace, resumeAt, resumeLink, episodeName, handoffLink } from '../web/src/vlc.ts';
+import { parseHandoff } from '../server/media.ts';
+import { handoffTv } from '../server/tvs.ts';
 
 const origin = 'http://192.168.0.29:8642';
 
@@ -83,4 +85,35 @@ test('a title with dots but no file extension keeps its whole name in the playli
 test('a line break in a name adds no line to the playlist', () => {
   const body = decodeURIComponent(vlcPlaylistFile(`${origin}/x`, 'Heat\r\n#EXTVLCOPT:y.mkv').href.split(',').slice(1).join(','));
   assert.equal(body, `#EXTM3U\n#EXTINF:-1,Heat #EXTVLCOPT:y\n${origin}/x\n`);
+});
+
+test('the play button goes where this device last played, and only where it can', () => {
+  const both = { tv: true, vlc: true };
+  assert.equal(playPlace(undefined, both), 'tv', 'the TV until VLC is picked');
+  assert.equal(playPlace('vlc', both), 'vlc');
+  assert.equal(playPlace('tv', both), 'tv');
+  assert.equal(playPlace('vlc', { tv: true, vlc: false }), 'tv', 'kids mode, Android');
+  assert.equal(playPlace('tv', { tv: false, vlc: true }), 'vlc', 'no TV connected');
+  assert.equal(playPlace(undefined, { tv: false, vlc: false }), 'tv');
+});
+
+test('resuming: a little before where you stopped, from the share watched and the runtime', () => {
+  assert.equal(resumeAt(0.5, 100), 2995);
+  assert.equal(resumeAt(0.5, null), 0, 'runtime unknown: from the start');
+  assert.equal(resumeAt(null, 100), 0);
+  assert.equal(resumeAt(0.01, 100), 0, 'barely started');
+});
+
+test('a computer resumes through its playlist', () => {
+  const body = (start?: number) => decodeURIComponent(vlcPlaylistFile(`${origin}/x`, 'Heat.mkv', start).href.split(',').slice(1).join(','));
+  assert.equal(body(2995), `#EXTM3U\n#EXTINF:-1,Heat\n#EXTVLCOPT:start-time=2995\n${origin}/x\n`);
+  assert.equal(body(0), `#EXTM3U\n#EXTINF:-1,Heat\n${origin}/x\n`);
+});
+
+test('an iPhone resumes through the handoff playlist, which stops no TV', () => {
+  const url = new URL(resumeLink(origin, 'item', 7, 'Heat.mkv', 2995, null, 'k7', 3).replace('vlc-x-callback://', 'http://x/')).searchParams.get('url')!;
+  assert.equal(url, `${origin}/api/handoff/item/7/t2995-vnone-p3-kk7/Heat.mkv.m3u`);
+  const opts = parseHandoff(url.split('/').at(-2)!)!;
+  assert.equal(opts.start, 2995);
+  assert.equal(handoffTv([{ id: 'tv1' }] as Parameters<typeof handoffTv>[0], opts.tv), undefined);
 });

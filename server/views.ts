@@ -2,7 +2,7 @@ import type { DB } from './db.ts';
 import { normalize } from './parse.ts';
 import { isLatin } from './tmdb.ts';
 import { ratingOf } from './suggestions.ts';
-import { FINISHED, STARTED, watchedEpisode, episodesOf } from './watching.ts';
+import { FINISHED, STARTED, watchedEpisode, episodesOf, episodeAt, filmAt, nextEpisode, type EpisodeRow } from './watching.ts';
 
 interface Row {
   id: number;
@@ -191,11 +191,12 @@ export function itemDetail(db: DB, id: number, profileId: number) {
     kodiId: s.kodi_id,
     watched: (own(s.id).playcount ?? 0) > 0,
     resume: own(s.id).resume,
+    at: filmAt(db, profileId, s.id),
     matchState: s.match_state,
     matchSource: s.match_source,
   }));
   const episodes = r.is_dir
-    ? (db.prepare(`SELECT e.id, e.path, e.size, e.season, e.episode, e.title, s.playcount, s.resume, s.streamed
+    ? (db.prepare(`SELECT e.id, e.path, e.size, e.season, e.episode, e.title, e.runtime, s.playcount, s.resume, s.last_played, s.streamed, s.streamed_at
         FROM episodes e LEFT JOIN episode_states s ON s.episode_id = e.id AND s.profile_id = ?
         WHERE e.item_id = ? ORDER BY e.season IS NULL, e.season, e.episode IS NULL, e.episode, e.path`).all(profileId, r.id) as Array<Record<string, unknown>>).map((e) => ({
         id: e.id as number,
@@ -205,6 +206,8 @@ export function itemDetail(db: DB, id: number, profileId: number) {
         season: e.season,
         episode: e.episode,
         title: e.title,
+        runtime: e.runtime,
+        at: episodeAt(e as unknown as EpisodeRow),
         watched: watchedEpisode(e as { playcount: number | null; resume: number | null; streamed: number | null }),
       }))
     : [];
@@ -240,6 +243,7 @@ export function itemDetail(db: DB, id: number, profileId: number) {
     candidates: r.match_state === 'unmatched' ? JSON.parse((db.prepare('SELECT candidates FROM items WHERE id = ?').get(r.id) as { candidates: string | null }).candidates ?? '[]') : [],
     versions,
     episodes,
+    next: r.is_dir ? (nextEpisode(db, r.id, profileId)?.id ?? null) : null,
     canRate: watchedFilm,
     rating: r.tmdb_id && r.media_type ? ratingOf(db, profileId, r.media_type, r.tmdb_id) : null,
   };

@@ -15,7 +15,7 @@ import { suggestions, recordActivity, rate } from './suggestions.ts';
 import { elsewhere, cinema, inCinemas, filmDetails, asFilm, getPick, setPick, wantedFilms, localDay } from './films.ts';
 import { followed, setFollow, showData, staleShows, keptShow, seriesStatus, episodesToGet } from './series.ts';
 import { comingSoon } from './soon.ts';
-import { continueWatching, dismissWatching, noteStreamed, noteEpisodeStreamed, nextEpisode, MIN_STREAM } from './watching.ts';
+import { continueWatching, dismissWatching, noteStreamed, noteEpisodeStreamed, nextEpisode, MIN_STREAM, READ_AHEAD } from './watching.ts';
 import { notePhonePlay } from './plays.ts';
 import { sheetIdFrom } from './sheet.ts';
 import { cachedImage, isAllowedImage, storeUpload, videoThumb } from './images.ts';
@@ -61,6 +61,9 @@ const str = (v: unknown) => (v === undefined ? undefined : String(v));
 function tvInput(b: Record<string, unknown>): TvInput {
   return { name: str(b.name), host: str(b.host), port: b.port === undefined ? undefined : Number(b.port), user: str(b.user), pass: str(b.pass), pathPrefix: str(b.pathPrefix) };
 }
+
+/** How often VLC's progress is noted while it plays. */
+const NOTE_EVERY = 10_000;
 
 export function createApi(svc: Service): Hono {
   const api = new Hono();
@@ -276,6 +279,9 @@ export function createApi(svc: Service): Hono {
     return kid ? allowedItems(db, kid.maxAge, true) : null;
   });
 
+  // When VLC last read each file it got progress on, by profile.
+  const lastRead = new Map<string, number>();
+
   /**
    * The original video file with byte ranges, so a player on the phone (VLC) can seek. kind "item": a film,
    * or the next episode of a series folder as Play on TV picks it; kind "episode": that episode.
@@ -341,15 +347,38 @@ export function createApi(svc: Service): Hono {
     const source = createReadStream(file, { start, end });
     if (!progress) return c.body(Readable.toWeb(source) as ReadableStream, status, headers);
     // Count what VLC actually takes, for Continue watching. pipeline keeps the backpressure and
-    // closes the file when VLC drops the connection (it does on every seek).
+    // closes the file when VLC drops the connection (it does on every seek). Noted as it plays too: VLC
+    // paused, or left open in the background, keeps the connection.
     let sent = 0;
+    let noted = 0;
+    let readAt = 0;
+    const playing = `${p}:${rel}`;
+    const note = () => {
+      if (sent === noted) return;
+      noted = sent;
+      const played = start + sent >= size ? sent : sent - READ_AHEAD;
+      // A stream VLC left behind doesn't undo where it went on.
+      if (played < MIN_STREAM || readAt < (lastRead.get(playing) ?? 0)) return;
+      lastRead.set(playing, readAt);
+      try {
+        progress(start, played, size);
+      } catch (e) {
+        // A scan or a removed profile can take the title away while VLC plays it.
+        console.warn(`VLC's progress could not be kept: ${(e as Error).message}`);
+      }
+    };
+    const timer = setInterval(note, NOTE_EVERY);
     const counter = new Transform({
       transform(chunk: Buffer, _enc, done) {
         sent += chunk.length;
+        readAt = Date.now();
         done(null, chunk);
       },
     });
-    pipeline(source, counter, () => progress(start, sent, size));
+    pipeline(source, counter, () => {
+      clearInterval(timer);
+      note();
+    });
     return c.body(Readable.toWeb(counter) as ReadableStream, status, headers);
   };
   api.get('/media/:kind/:id/:name', media);

@@ -1,5 +1,5 @@
 import type { SVGProps } from 'react';
-import { isComputer, isTablet } from '../vlc.ts';
+import { isTablet } from '../vlc.ts';
 
 type P = SVGProps<SVGSVGElement> & { size?: number };
 
@@ -155,19 +155,26 @@ export const IconEyeOff = (p: P) => (
     <path d="M9.9 9.9a2.8 2.8 0 0 0 4.2 4.2" />
   </svg>
 );
-/** This device: a computer, a tablet on the iPad, a phone otherwise. */
-export const IconDevice = (p: P) =>
-  isComputer ? (
-    <svg {...base(p)}>
-      <rect x="4.5" y="4.5" width="15" height="11" rx="1.5" />
-      <path d="M2 19.5h20" />
-    </svg>
-  ) : (
-    <svg {...base(p)}>
-      {isTablet ? <rect x="4" y="2.5" width="16" height="19" rx="2" /> : <rect x="6.5" y="2.5" width="11" height="19" rx="2.5" />}
-      <path d="M10.5 18.5h3" />
-    </svg>
-  );
+/** This device: a tablet on the iPad, a phone otherwise. */
+export const IconDevice = (p: P) => (
+  <svg {...base(p)}>
+    {isTablet ? <rect x="4" y="2.5" width="16" height="19" rx="2" /> : <rect x="6.5" y="2.5" width="11" height="19" rx="2.5" />}
+    <path d="M10.5 18.5h3" />
+  </svg>
+);
+
+/** VLC's traffic cone. */
+export const IconVlc = (p: P) => (
+  <svg {...base(p)} fill="currentColor" stroke="none">
+    <path d="M11 2.5h2a.8.8 0 0 1 .76.55L14.8 6.2H9.2l1.04-3.15A.8.8 0 0 1 11 2.5ZM8.4 8.6h7.2l1.2 3.6H7.2zM5.9 14.6h12.2a1 1 0 0 1 .94.66l1.6 4.5a1 1 0 0 1-.94 1.34H4.3a1 1 0 0 1-.94-1.34l1.6-4.5a1 1 0 0 1 .94-.66Z" />
+  </svg>
+);
+/** Kodi's split diamond. */
+export const IconKodi = (p: P) => (
+  <svg {...base(p)} fill="currentColor" stroke="none">
+    <path d="M12.4 1.6 17 6.2l-4.6 4.6-4.6-4.6zM17.8 7.4l4.6 4.6-4.6 4.6-4.6-4.6zM12.4 13.2l4.6 4.6-4.6 4.6-4.6-4.6zM6.6 7.4v9.2L2 12z" />
+  </svg>
+);
 
 export const IconPower = (p: P) => (
   <svg {...base(p)}>

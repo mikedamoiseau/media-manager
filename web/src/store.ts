@@ -42,6 +42,8 @@ function readLocal<T>(key: string, fallback: T): T {
 export interface Prefs {
   tvIcons?: Record<string, TvIconChoice>;
   titleLang: TitleLang;
+  /** Where the play button last played: the TV, or VLC on this device */
+  playOn?: 'tv' | 'vlc';
   /** Library: show films of a collection as one set tile */
   groupSets: boolean;
   /** Library: the Continue watching and Suggested for you rows above the grid */

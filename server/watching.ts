@@ -8,6 +8,8 @@ export const STARTED = 0.02;
 const STALE = 90 * 24 * 3600 * 1000;
 // Shorter reads are VLC looking at the file (headers, the index at the end), not playing it.
 export const MIN_STREAM = 8 * 1024 * 1024;
+// VLC reads this far ahead of what it plays.
+export const READ_AHEAD = 16 * 1024 * 1024;
 
 export interface Watching {
   id: number;
@@ -86,6 +88,25 @@ export function nextEpisode(db: DB, itemId: number, profileId: number): EpisodeR
   return seriesState(eps).next ?? eps.find((e) => !watchedEpisode(e)) ?? eps[0];
 }
 
+const latestOf = (tv: Progress | null, phone: Progress | null) => (tv && phone ? (phone.at > tv.at ? phone : tv) : (tv ?? phone));
+
+/** The latest progress on a film's file: on Kodi or in VLC. */
+function filmProgress(db: DB, profileId: number, itemId: number): Progress | null {
+  const r = db.prepare(`SELECT f.resume, f.last_played, w.fraction, w.played_at FROM items i
+    LEFT JOIN film_states f ON f.item_id = i.id AND f.profile_id = ?1 LEFT JOIN watching w ON w.item_id = i.id AND w.profile_id = ?1
+    WHERE i.id = ?2`).get(profileId, itemId) as { resume: number | null; last_played: string | null; fraction: number | null; played_at: number | null } | undefined;
+  if (!r) return null;
+  return latestOf(
+    r.last_played || r.resume ? { fraction: r.resume ?? 0, where: 'tv', at: r.last_played ? kodiTime(r.last_played) : 0 } : null,
+    r.played_at ? { fraction: r.fraction ?? 0, where: 'phone', at: r.played_at } : null,
+  );
+}
+
+/** How far into it this profile is, started and not finished; null: from the start. */
+export const filmAt = (db: DB, profileId: number, itemId: number) => fractionOf(filmProgress(db, profileId, itemId));
+export const episodeAt = (e: EpisodeRow) => fractionOf(progressOf(e));
+const fractionOf = (p: Progress | null) => (inProgress(p) ? p.fraction : null);
+
 /**
  * Where this profile's Play on TV starts: Kodi's own resume point (true) when it is theirs; else, as
  * Kodi's percentage, their latest progress (on a TV or in VLC) when started and not finished; else from
@@ -95,13 +116,8 @@ export function startPoint(db: DB, profileId: number, target: { itemId: number }
   let latest: Progress | null;
   let claim: { profile_id: number; at: number; used_at: number | null } | undefined;
   if ('itemId' in target) {
-    const r = db.prepare(`SELECT f.resume, f.last_played, w.fraction, w.played_at FROM items i
-      LEFT JOIN film_states f ON f.item_id = i.id AND f.profile_id = ?1 LEFT JOIN watching w ON w.item_id = i.id AND w.profile_id = ?1
-      WHERE i.id = ?2`).get(profileId, target.itemId) as { resume: number | null; last_played: string | null; fraction: number | null; played_at: number | null } | undefined;
-    if (!r) return false;
-    const tv: Progress | null = r.last_played || r.resume ? { fraction: r.resume ?? 0, where: 'tv', at: r.last_played ? kodiTime(r.last_played) : 0 } : null;
-    const phone: Progress | null = r.played_at ? { fraction: r.fraction ?? 0, where: 'phone', at: r.played_at } : null;
-    latest = tv && phone ? (phone.at > tv.at ? phone : tv) : (tv ?? phone);
+    if (!db.prepare('SELECT 1 FROM items WHERE id = ?').get(target.itemId)) return false;
+    latest = filmProgress(db, profileId, target.itemId);
     claim = db.prepare(`SELECT p.profile_id, p.at, p.used_at FROM items i JOIN tv_plays p ON p.kodi_type = 'movie' AND p.kodi_id = i.kodi_id
       WHERE i.id = ? AND i.kodi_type = 'movie'`).get(target.itemId) as typeof claim;
   } else {

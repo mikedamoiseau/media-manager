@@ -287,3 +287,24 @@ test("Play on TV: Kodi's own, live point when this profile played it there last 
   attributeKodiChanges(db, before, NOW + 40 * 60_000);
   assert.equal(w.startPoint(db, a, { itemId: ids.fresh }), 55);
 });
+
+test('the page of a title tells how far into each copy and episode, TV or VLC, whichever is newer, and the episode to go on with', () => {
+  const { db, ids } = seed();
+  const a = anna(db);
+  const at = (id: number, profile = MAIN_PROFILE) => itemDetail(db, id, profile)!.versions.find((v) => v.id === id)!.at;
+  assert.equal(at(ids.hp), 0.64);
+  assert.equal(at(ids.hpCopy), 0.2, 'the other copy has its own');
+  assert.equal(at(ids.hp, a), null, "not Anna's");
+  assert.equal(at(ids.stale), 0.3, 'long ago: off the Continue watching row, still where it stopped');
+  assert.equal(at(ids.credits), null, 'finished');
+  w.noteStreamed(db, MAIN_PROFILE, ids.hp, 0, 300 * MB, 1000 * MB, NOW);
+  dismissWatching(db, ids.hp, NOW + 1);
+  assert.equal(at(ids.hp), 0.3, 'VLC since, and removed from the row');
+
+  const show = addShow(db, 'Dark', [{ s: 1, e: 1, plays: 1, ago: 2 * DAY }, { s: 1, e: 2, resume: 0.4, ago: DAY }, { s: 1, e: 3 }]);
+  const d = itemDetail(db, show.id, MAIN_PROFILE)!;
+  assert.equal(d.next, show.ep[1]);
+  assert.deepEqual(d.episodes.map((e) => e.at), [null, 0.4, null]);
+  assert.equal(itemDetail(db, show.id, a)!.next, show.ep[0], 'nothing played: the first');
+  assert.equal(itemDetail(db, ids.hp, a)!.next, null, 'a film');
+});

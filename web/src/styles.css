@@ -1490,7 +1490,57 @@ select option {
   max-width: 320px;
 }
 
+/* The play button, and beside it where it plays: Kodi or VLC. */
+.play-split {
+  position: relative;
+  display: flex;
+  gap: 2px;
+  flex: 1 1 260px;
+  max-width: 360px;
+}
+
+.detail-actions .play-split .btn {
+  max-width: none;
+  border-radius: 12px 4px 4px 12px;
+}
+
+.detail-actions .play-split .btn.play-where {
+  flex: none;
+  gap: 4px;
+  padding-inline: 14px 12px;
+  border-radius: 4px 12px 12px 4px;
+}
+
+.play-menu {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 100%;
+  min-width: 220px;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border-radius: 16px;
+  background: var(--rideau-2);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5), inset 0 0 0 1px var(--line);
+}
+
+.play-menu .track {
+  color: var(--ecran);
+  text-decoration: none;
+}
+
+.play-menu .track[aria-current='true'] svg {
+  color: var(--lampe);
+}
+
 @media (max-width: 759px) {
+  .play-split {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
   .detail-actions .btn {
     flex: 1 1 auto;
     padding-inline: 12px;
