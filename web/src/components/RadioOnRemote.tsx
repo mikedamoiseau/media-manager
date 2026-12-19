@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'wouter';
 import { api } from '../api.ts';
 import { toast, tvChoice } from '../store.ts';
-import { readRadioGroup, zapStations, type RadioList, type RadioNow, type RadioStation } from '../radio.ts';
+import { groupName, playLabel, radioGroups, readRadioGroup, zapStations, type RadioList, type RadioNow, type RadioStation } from '../radio.ts';
 import { zapTarget } from '../liveTv.ts';
 import { ChannelLogo } from './LiveTv.tsx';
 import { IconMinus, IconPlus } from './icons.tsx';
@@ -65,7 +65,8 @@ const keyOf = (s: RadioStation) => `${s.number}\n${s.name}`;
  * add up, the row shows where they lead, and the TV opens the station once, after the last, in that group.
  */
 export function RadioZap({ station, list, tvName }: { station: string; list: RadioList; tvName?: string }) {
-  const group = zapStations(list.groups, readRadioGroup(), station);
+  const groups = radioGroups(list);
+  const group = zapStations(groups, readRadioGroup(), station);
   // Stations by number and name: two may share a name.
   const keyed = (group?.stations ?? []).map((s) => ({ ...s, key: keyOf(s) }));
   const [to, setTo] = useState<RadioStation | null>(null);
@@ -112,7 +113,7 @@ export function RadioZap({ station, list, tvName }: { station: string; list: Rad
       const mine = { station: next, at: Date.now() };
       asked.current = mine;
       const still = () => asked.current === mine && tvChoice.get() === onTv;
-      api.post<{ starting?: boolean }>('/api/radio/play', { name: next.name, number: next.number, group: group.label }).then(
+      api.post<{ starting?: boolean }>('/api/radio/play', { name: next.name, number: next.number, group: playLabel(groups, group) }).then(
         (r) => {
           toast(`Starting ${next.name} on ${tvName ?? 'the TV'}`);
           // Still opening when Kodi stopped waiting: whether it plays, asked later, unless it showed playing meanwhile.
@@ -144,7 +145,7 @@ export function RadioZap({ station, list, tvName }: { station: string; list: Rad
       <div className={`zap-to${to ? ' is-pending' : ''}`} aria-live="polite">
         <span className="zap-num">{shown?.number ?? ''}</span>
         <span className="zap-name">{shown?.name ?? station}</span>
-        {!group.all && <span className="zap-on">{group.label}</span>}
+        {!group.all && <span className="zap-on">{groupName(group)}</span>}
       </div>
       <button className="round" onClick={() => tap(1)} aria-label="Next station">
         <IconPlus />

@@ -19,7 +19,9 @@ async function setup() {
     'VideoLibrary.GetMovieDetails': { moviedetails: { movieid: 12, title: 'Bee' } },
   });
   const db = openDb(':memory:');
-  saveSettings(db, { kodiTvs: [{ id: 'tv1', name: 'Living room', host: '127.0.0.1', port: kodi.port, user: '', pass: '', pathPrefix: 'smb://nas/MEDIA' }] });
+  // The Live TV folder on a share that isn't there: nothing written, nor read, on a real NAS.
+  const share = join(mkdtempSync(join(tmpdir(), 'hold-')), 'no-share');
+  saveSettings(db, { liveFile: join(share, 'IPTV', 'channels.m3u'), kodiTvs: [{ id: 'tv1', name: 'Living room', host: '127.0.0.1', port: kodi.port, user: '', pass: '', pathPrefix: 'smb://nas/MEDIA' }] });
   const film = Number(db.prepare(`INSERT INTO items (path, folder, category, is_dir, match_state, present, kodi_id, kodi_type, added_at, updated_at)
     VALUES ('MOVIES/B.mkv', 'MOVIES', 'movies', 0, 'unmatched', 1, 12, 'movie', 1, 1)`).run().lastInsertRowid);
   const show = Number(db.prepare(`INSERT INTO items (path, folder, category, is_dir, match_state, present, added_at, updated_at)

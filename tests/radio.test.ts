@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Hono } from 'hono';
@@ -149,6 +149,31 @@ test('the radio routes: the TV this phone controls, grown-ups only', async () =>
     assert.equal((await app.request(url, init)).status, 403, url);
   }
   assert.equal(t.kodi.opened().length, 1);
+});
+
+test('radio favourites over the API: with the stations, starred from the phone, closed to kids', async () => {
+  using t = await tv();
+  const db = openDb(':memory:');
+  const tmp = mkdtempSync(join(tmpdir(), 'radio-'));
+  saveSettings(db, { liveFile: join(tmp, 'live', 'channels.m3u'), kodiTvs: [{ id: 'tv1', name: 'TV', host: '127.0.0.1', port: t.kodi.port, user: '', pass: '', pathPrefix: '' }] });
+  const app = new Hono().route('/api', createApi(new Service(db, join(tmp, 'data'))));
+  setParentsCode(db, '4821');
+  const kid = addProfile(db, { name: 'Kid', color: PROFILE_COLORS[2], kids: true }).id;
+  const as = (profile: number, body?: unknown) => ({ headers: { 'x-profile': String(profile), 'x-kodi-tv': 'tv1', 'content-type': 'application/json' }, ...(body ? { method: 'PUT', body: JSON.stringify(body) } : {}) });
+  const favs = async () => ((await (await app.request('/api/radio', as(1))).json()) as { favourites: string[] | null }).favourites;
+  // The Live TV folder not there: no stars, rather than stars that can't be saved.
+  assert.equal(await favs(), null);
+  assert.equal((await app.request('/api/radio/favourites', as(1, { name: 'Info', on: true }))).status, 409);
+  mkdirSync(join(tmp, 'live'));
+  assert.deepEqual(await favs(), []);
+  const r = await app.request('/api/radio/favourites', as(1, { name: 'Info', on: true }));
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { favourites: ['Info'] });
+  assert.deepEqual(await favs(), ['Info']);
+  assert.equal((await app.request('/api/radio/favourites', as(1, { name: 'Info' }))).status, 400);
+  assert.equal((await app.request('/api/radio/favourites', { ...as(1), method: 'PUT', body: 'null' })).status, 400);
+  assert.equal((await app.request('/api/radio/favourites', as(kid, { name: 'Info', on: false }))).status, 403);
+  assert.deepEqual(await favs(), ['Info']);
 });
 
 test('a station already playing, picked in another group: started again there, or the keys stay in the old group', async () => {

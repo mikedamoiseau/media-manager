@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb, saveSettings, getSettings } from '../server/db.ts';
@@ -16,14 +16,13 @@ import { standInKodi } from './standInKodi.ts';
  * One TV played by the stand-in, connected; its Lumen PIN as `pin` says ('' : none set on the TV). `prefix`: how the TV
  * reaches the media folder (none known by default). The NAS share is one this Mac doesn't have: nothing is written there.
  */
-async function setup(pin: string, prefix = '') {
+async function setup(pin: string, prefix = '', paths = { mediaRoot: '/nowhere/video/MEDIA', liveFile: '/nowhere/video/IPTV/channels.m3u' }) {
   const kodi = await standInKodi();
   kodi.server.unref();
   kodi.answers['XBMC.GetInfoLabels'] = { [`Skin.String(${LUMEN_PIN})`]: pin };
   const db = openDb(':memory:');
   saveSettings(db, {
-    mediaRoot: '/nowhere/video/MEDIA',
-    liveFile: '/nowhere/video/IPTV/channels.m3u',
+    ...paths,
     kodiTvs: [{ id: 'tv1', name: 'Living room', host: '127.0.0.1', port: kodi.port, user: '', pass: '', pathPrefix: prefix }],
   });
   const svc = new Service(db, mkdtempSync(join(tmpdir(), 'data-')));
@@ -189,4 +188,30 @@ test("the list's place is told again when it changes (the first kids profile, a 
   await settled();
   assert.equal(s.listAt().at(-1), 'smb://nas/video/LIVE/kids-files.txt');
   assert.deepEqual(s.written(), []);
+});
+
+test("a TV without a place for the radio favourites is told the app's, next to the kids' list; one that has one keeps it", async () => {
+  const { RADIO_FAVOURITES } = await import('../server/radioFavourites.ts');
+  const setAt = (s: Awaited<ReturnType<typeof setup>>) =>
+    s.kodi.calls.filter((c) => c.method === 'Settings.SetSkinSettingValue' && c.params.setting === RADIO_FAVOURITES).map((c) => c.params.value);
+  // The share is mounted here: the Live TV folder's parent exists.
+  const root = mkdtempSync(join(tmpdir(), 'share-'));
+  using s = await setup('', 'smb://nas/video/MEDIA', { mediaRoot: join(root, 'MEDIA'), liveFile: join(root, 'IPTV', 'channels.m3u') });
+  mkdirSync(join(root, 'IPTV'));
+  s.svc.kodiConnected('tv1');
+  await s.svc.syncFavouritesPlaces(); // once the round the connection started is over
+  assert.deepEqual(setAt(s), ['smb://nas/video/IPTV/radio-favourites.json']);
+
+  using t = await setup('', 'smb://nas/video/MEDIA', { mediaRoot: join(root, 'MEDIA'), liveFile: join(root, 'IPTV', 'channels.m3u') });
+  t.kodi.answers['XBMC.GetInfoLabels'] = { [`Skin.String(${LUMEN_PIN})`]: '', [`Skin.String(${RADIO_FAVOURITES})`]: 'smb://other/radio.json' };
+  t.svc.kodiConnected('tv1');
+  await t.svc.syncFavouritesPlaces();
+  assert.deepEqual(setAt(t), [], "Lumen's own place, set on the TV: left alone");
+
+  // The Live TV folder not there (the share not mounted, or an empty mount point): no place told.
+  const empty = mkdtempSync(join(tmpdir(), 'share-'));
+  using u = await setup('', 'smb://nas/video/MEDIA', { mediaRoot: join(empty, 'MEDIA'), liveFile: join(empty, 'IPTV', 'channels.m3u') });
+  u.svc.kodiConnected('tv1');
+  await u.svc.syncFavouritesPlaces();
+  assert.deepEqual(setAt(u), []);
 });

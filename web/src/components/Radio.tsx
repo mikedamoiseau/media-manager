@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.ts';
 import { toast, tvChoice, useTv } from '../store.ts';
-import { groupName, keepRadioGroup, readRadioGroup, shownGroup, type RadioList, type RadioNow, type RadioStation } from '../radio.ts';
+import { groupName, keepRadioGroup, playLabel, radioGroups, readRadioGroup, shownGroup, type RadioList, type RadioNow, type RadioStation } from '../radio.ts';
 import { ProfileBadge } from './WhosWatching.tsx';
 import { ChannelLogo } from './LiveTv.tsx';
-import { IconRadio } from './icons.tsx';
+import { IconRadio, IconStar } from './icons.tsx';
 
 /** Lumen reads what a station plays about every 20 s. */
 const NOW_EVERY = 20_000;
@@ -83,9 +83,15 @@ export function Radio() {
     };
   }, [tv?.id, asked]);
 
-  const group = list && shownGroup(list.groups, kept);
+  const groups = list ? radioGroups(list) : [];
+  const group = list ? shownGroup(groups, kept) : undefined;
+  const favs = list?.favourites ?? null;
   // The filter kept on this device may sit past the screen's edge in the row.
-  useEffect(() => chosen.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), [list]);
+  // In braces: scrollIntoView now answers a promise, which React would take for the effect's clean-up.
+  // Once the stations are read, not at each star (the page would jump back up to the filters).
+  useEffect(() => {
+    chosen.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [list?.groups]);
   const shown = group?.stations ?? [];
 
   const pick = (label: string) => {
@@ -100,7 +106,7 @@ export function Radio() {
     toast(`Starting ${s.name} on ${tv?.name ?? 'the TV'}`);
     let r: { starting?: boolean };
     try {
-      r = await api.post<{ starting?: boolean }>('/api/radio/play', { name: s.name, number: s.number, group: group!.label });
+      r = await api.post<{ starting?: boolean }>('/api/radio/play', { name: s.name, number: s.number, group: playLabel(groups, group!) });
       setAsked((k) => k + 1);
     } catch (e) {
       toast((e as Error).message, 'error');
@@ -128,6 +134,26 @@ export function Radio() {
     }, PLAY_CHECK_MS);
   };
 
+  // Lumen's favourites, shared by every TV: shown at once, put right if the NAS refuses. One star at a time, so each
+  // starts from what the one before saved.
+  const [starring, setStarring] = useState(false);
+  const star = async (s: RadioStation) => {
+    if (!favs || starring) return;
+    setStarring(true);
+    const on = !favs.includes(s.name);
+    const set = (f: string[]) => setList((l) => (l ? { ...l, favourites: f } : l));
+    set(on ? [...favs, s.name] : favs.filter((n) => n !== s.name));
+    try {
+      const r = await api.put<{ favourites: string[] }>('/api/radio/favourites', { name: s.name, on });
+      set(r.favourites);
+      toast(`${s.name} ${on ? 'added to' : 'removed from'} favourites: the TVs take it when their Radio tab opens`);
+    } catch (e) {
+      set(favs);
+      toast((e as Error).message, 'error');
+    } finally {
+      setStarring(false);
+    }
+  };
 
   let body;
   if (!tv) body = <Empty title="No Kodi connected" text="Open Settings and tap “Find TVs”." />;
@@ -149,6 +175,17 @@ export function Radio() {
                   {s.name}
                 </span>
               </button>
+              {favs && (
+                <button
+                  className={`radio-star${favs.includes(s.name) ? ' is-on' : ''}`}
+                  aria-pressed={favs.includes(s.name)}
+                  aria-label={`${s.name}: favourite`}
+                  disabled={starring}
+                  onClick={() => void star(s)}
+                >
+                  <IconStar size={20} filled={favs.includes(s.name)} />
+                </button>
+              )}
             </li>
           );
         })}
@@ -162,9 +199,9 @@ export function Radio() {
           <h1>Radio</h1>
           <ProfileBadge />
         </div>
-        {list && list.groups.length > 1 && !list.kidsView && (
+        {list && groups.length > 1 && !list.kidsView && (
           <div className="chips" role="radiogroup" aria-label="Stations">
-            {list.groups.map((g) => (
+            {groups.map((g) => (
               <button key={g.label} ref={g === group ? chosen : undefined} className="chip" role="radio" aria-checked={g === group} aria-selected={g === group} onClick={() => pick(g.label)}>
                 {groupName(g)}
                 <span className="chip-count">{g.stations.length}</span>

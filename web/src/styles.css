@@ -5424,8 +5424,10 @@ select option {
 
 .radio-name {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
-  overflow-wrap: anywhere;
+  /* Between words; a word too long for the tile alone is broken. */
+  overflow-wrap: break-word;
 }
 
 .radio-num {
@@ -5445,4 +5447,34 @@ select option {
 .transport.is-live {
   justify-content: center;
   gap: 32px;
+}
+
+/* A station's star: Lumen's favourites, shared by every TV. */
+.radio-grid li {
+  position: relative;
+}
+
+.radio-grid .radio-station {
+  padding-right: 40px;
+}
+
+.radio-star {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: var(--brume);
+}
+
+.radio-star.is-on {
+  color: var(--lampe);
+}
+
+.radio-star:hover {
+  color: var(--ecran);
 }

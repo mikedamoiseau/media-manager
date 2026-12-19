@@ -10,6 +10,7 @@ import { type KodiConfig, KodiError, kodiCall, discoverKodi, detectPathPrefix, l
 import { listProfiles, type Profile } from './profiles.ts';
 import { hasParentsCode, kidsProfile, kidsProfiles, bedtimeStop, isBedtime, allowedItems, parentsCodeForTvs, setParentsCode as storeParentsCode, type KidsProfile } from './kids.ts';
 import { holdsNext, entryName, nextLabel, tellSkin, type KidOnTv } from './holdNext.ts';
+import { RADIO_FAVOURITES, favouritesFile, shareMounted } from './radioFavourites.ts';
 import { syncKidsTag, kidsViewProfile, syncSkinString, kidsFile, kidsFilesText, KIDS_FILES, LUMEN_PIN } from './kidsTag.ts';
 import { syncAgeRatings } from './kodiRatings.ts';
 import { syncFromKodi, matchPending, enrichTitles } from './metadata.ts';
@@ -117,6 +118,7 @@ export class Service extends EventEmitter {
   private skinErrors = new Map<string, string>();
   private skinTurn: Promise<void> = Promise.resolve();
   private skinStringTurn: Promise<void> = Promise.resolve();
+  private favouritesTurn: Promise<void> = Promise.resolve();
   private kodiScanTurn: Promise<void> = Promise.resolve();
   /** What a TV refused, by `<tv id> <skin string>`. */
   private skinStringErrors = new Map<string, string>();
@@ -174,7 +176,10 @@ export class Service extends EventEmitter {
     this.status.nas.root = s.mediaRoot;
     if (patch.scanIntervalMin !== undefined) this.schedule();
     // The kids' list goes where the channel list now is, or the TVs reach it another way.
-    if (patch.liveFile !== undefined || patch.mediaRoot !== undefined) this.writeKidsFile();
+    if (patch.liveFile !== undefined || patch.mediaRoot !== undefined) {
+      this.writeKidsFile();
+      void this.syncSkinStrings((_, setting) => setting === RADIO_FAVOURITES);
+    }
     this.emitStatus();
     return s;
   }
@@ -456,7 +461,42 @@ export class Service extends EventEmitter {
         }
       }
     }
+    // Apart: a stalled share must not hold up the kids PIN.
+    void this.syncFavouritesPlaces(only);
     return missed;
+  }
+
+  /**
+   * Where Lumen's radio favourites are (shared by every TV), told to a TV that has no place for them: the app's file,
+   * next to the kids' list. A place the TV has is Lumen's (the owner's setting) and is left alone. Not told when the
+   * Live TV folder isn't on a mounted share (its path would mean nothing to the TV).
+   */
+  syncFavouritesPlaces(only?: (tvId: string, setting: string) => boolean): Promise<void> {
+    const round = this.favouritesTurn.then(async () => {
+      const { liveFile, mediaRoot } = this.settings();
+      const file = favouritesFile(liveFile);
+      const tvs = this.tvs().filter((t) => this.liveTvs.has(t.id) && (!only || only(t.id, RADIO_FAVOURITES)));
+      if (!tvs.length || !(await shareMounted(file))) return;
+      for (const tv of tvs) await this.tellFavouritesPlace(tv, kodiPath(file, mediaRoot, tv.pathPrefix));
+    });
+    this.favouritesTurn = round.catch(() => {});
+    return this.favouritesTurn;
+  }
+
+  private async tellFavouritesPlace(tv: KodiTv, place: string | null): Promise<void> {
+    if (!place) return;
+    const key = `${tv.id} ${RADIO_FAVOURITES}`;
+    try {
+      const label = `Skin.String(${RADIO_FAVOURITES})`;
+      const has = (await kodiCall<Record<string, string>>(tv, 'XBMC.GetInfoLabels', { labels: [label] }))[label];
+      if (!has) await kodiCall(tv, 'Settings.SetSkinSettingValue', { setting: RADIO_FAVOURITES, value: place });
+      this.skinStringErrors.delete(key);
+    } catch (err) {
+      // A skin without it (not Lumen, or not yet) refuses: said once, tried again at the next look.
+      const message = (err as Error).message;
+      if (this.skinStringErrors.get(key) !== message) console.warn(`Radio favourites on ${tv.name} not set: ${message}`);
+      this.skinStringErrors.set(key, message);
+    }
   }
 
   /**
@@ -877,6 +917,8 @@ export class Service extends EventEmitter {
    */
   private rewriteLiveFile(): void {
     this.writeKidsFile();
+    // A TV's path to the NAS may be new: its place for the radio favourites too.
+    void this.syncSkinStrings((_, setting) => setting === RADIO_FAVOURITES);
     if (!pickedChannels(this.db).length) return;
     try {
       this.writeLiveFile();
