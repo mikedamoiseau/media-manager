@@ -1,0 +1,171 @@
+import { useEffect, useRef, useState } from 'react';
+import { api } from '../api.ts';
+import { toast, useTv } from '../store.ts';
+import { groupName, shownGroup, type RadioList, type RadioNow, type RadioStation } from '../radio.ts';
+import { ProfileBadge } from './WhosWatching.tsx';
+import { ChannelLogo } from './LiveTv.tsx';
+import { IconRadio } from './icons.tsx';
+
+const GROUP_KEY = 'mm.radioGroup';
+/** Lumen reads what a station plays about every 20 s. */
+const NOW_EVERY = 20_000;
+
+function readGroup(): string {
+  try {
+    return localStorage.getItem(GROUP_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+/** The radio stations of this device's TV (Lumen's), by its groups. A tap plays one there, in the group shown. */
+export function Radio() {
+  const tv = useTv();
+  const [list, setList] = useState<RadioList | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [kept, setKept] = useState(readGroup);
+  const [now, setNow] = useState<RadioNow | null>(null);
+  const [asked, setAsked] = useState(0);
+  const chosen = useRef<HTMLButtonElement>(null);
+
+  // Asked again on coming back to the page: the TV may have gone into its kids view, or out of it.
+  const [listAsk, setListAsk] = useState(0);
+  useEffect(() => {
+    setList(null);
+    setError(null);
+    setNow(null);
+  }, [tv?.id]);
+  useEffect(() => {
+    let gone = false;
+    api.get<RadioList>('/api/radio').then(
+      (r) => {
+        if (gone) return;
+        setList(r);
+        setError(null);
+      },
+      (e: Error) => !gone && setError(e.message),
+    );
+    const back = () => document.visibilityState === 'visible' && setListAsk((n) => n + 1);
+    document.addEventListener('visibilitychange', back);
+    return () => {
+      gone = true;
+      document.removeEventListener('visibilitychange', back);
+    };
+  }, [tv?.id, listAsk]);
+
+  // What plays, while the page shows; again soon after a station is started.
+  useEffect(() => {
+    let gone = false;
+    const load = () => {
+      if (document.visibilityState !== 'visible') return;
+      api.get<RadioNow>('/api/radio/now').then(
+        (r) => !gone && setNow(r),
+        () => !gone && setNow(null),
+      );
+    };
+    load();
+    const t = setInterval(load, NOW_EVERY);
+    const soon = asked ? [setTimeout(load, 4000), setTimeout(load, 10_000)] : [];
+    document.addEventListener('visibilitychange', load);
+    return () => {
+      gone = true;
+      clearInterval(t);
+      soon.forEach(clearTimeout);
+      document.removeEventListener('visibilitychange', load);
+    };
+  }, [tv?.id, asked]);
+
+  const group = list && shownGroup(list.groups, kept);
+  // The filter kept on this device may sit past the screen's edge in the row.
+  useEffect(() => chosen.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), [list]);
+  const shown = group?.stations ?? [];
+
+  const pick = (label: string) => {
+    setKept(label);
+    try {
+      localStorage.setItem(GROUP_KEY, label);
+    } catch {
+      /* private mode */
+    }
+  };
+
+  const play = async (s: RadioStation) => {
+    try {
+      await api.post('/api/radio/play', { name: s.name, number: s.number, group: group!.label });
+      toast(`Starting ${s.name} on ${tv?.name ?? 'the TV'}`);
+      setAsked((n) => n + 1);
+    } catch (e) {
+      toast((e as Error).message, 'error');
+      // The TV may have changed since the list was read (its kids view, its stations).
+      setListAsk((n) => n + 1);
+    }
+  };
+
+  let body;
+  if (!tv) body = <Empty title="No Kodi connected" text="Open Settings and tap “Find TVs”." />;
+  else if (error) body = <p className="error-text pad">{error}</p>;
+  else if (!list) body = <p className="hint pad">Asking {tv.name} for its stations…</p>;
+  else if (list.kidsView) body = <Empty title="No radio in kids mode" text={`${tv.name} is showing its kids view.`} />;
+  else if (list.noRadio || !group) body = <Empty title={`No radio on ${tv.name}`} text="Its stations come with the Lumen skin's radio list, once it is set up on that box." />;
+  else
+    body = (
+      <ul className="radio-grid">
+        {shown.map((s) => {
+          const on = now?.playing && now.station === s.name;
+          return (
+            <li key={`${group!.label}\n${s.number}\n${s.name}`}>
+              <button className={`radio-station${on ? ' is-on' : ''}`} aria-current={on || undefined} onClick={() => void play(s)} title={`Play ${s.name} on ${tv.name}`}>
+                <ChannelLogo ch={{ name: s.name, logo: s.logo ?? '' }} />
+                <span className="radio-name">
+                  <span className="radio-num">{s.number}</span>
+                  {s.name}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    );
+
+  return (
+    <div className="scroller radio">
+      <header className="page-head">
+        <div className="head-row">
+          <h1>Radio</h1>
+          <ProfileBadge />
+        </div>
+        {list && list.groups.length > 1 && !list.kidsView && (
+          <div className="chips" role="radiogroup" aria-label="Stations">
+            {list.groups.map((g) => (
+              <button key={g.label} ref={g === group ? chosen : undefined} className="chip" role="radio" aria-checked={g === group} aria-selected={g === group} onClick={() => pick(g.label)}>
+                {groupName(g)}
+                <span className="chip-count">{g.stations.length}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </header>
+      {now?.playing && list && !list.kidsView && (
+        <section className="radio-now" aria-live="polite">
+          <IconRadio size={22} />
+          <div>
+            <p className="np-label">On {tv?.name ?? 'the TV'}</p>
+            <h2>{now.station ?? 'Radio'}</h2>
+            {now.now && <p className="radio-song">{now.now}</p>}
+          </div>
+        </section>
+      )}
+      {body}
+    </div>
+  );
+}
+
+function Empty({ title, text }: { title: string; text: string }) {
+  return (
+    <div className="empty">
+      <IconRadio size={40} />
+      <h2>{title}</h2>
+      <p>{text}</p>
+    </div>
+  );
+}

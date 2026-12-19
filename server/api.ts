@@ -33,6 +33,8 @@ import { PlayError, playItem } from './playItem.ts';
 import { upNextRoutes } from './upnextApi.ts';
 import { yearRoutes } from './yearApi.ts';
 import { liveTvRoutes } from './liveApi.ts';
+import { radioRoutes } from './radioApi.ts';
+import { radioNow } from './radio.ts';
 import { channelOnAir, kidsChannelNamed } from './livetv.ts';
 
 function sendFile(file: string, maxAge = 31536000): Response {
@@ -266,6 +268,10 @@ export function createApi(svc: Service): Hono {
   // ---------- live TV ----------
 
   liveTvRoutes(api, svc, kodi, (c) => kidsProfile(db, who(c)));
+
+  // ---------- radio (Lumen's, read from the TV) ----------
+
+  radioRoutes(api, kodi);
 
   // ---------- Up next and the sleep timer ----------
 
@@ -632,7 +638,8 @@ export function createApi(svc: Service): Hono {
   const kidMayControl = async (c: Context, sees: Set<number>) => {
     const { cfg, prefix } = kodi(c);
     const np = await nowPlaying(cfg);
-    if (np.active && np.channel) return kidsChannelNamed(db, np.channel);
+    // A radio station is never a kid's, whatever its name.
+    if (np.active && np.channel) return np.channelType !== 'radio' && kidsChannelNamed(db, np.channel);
     const id = np.active && np.file ? itemOfMedia(kodiMedia(db, prefix, np.file)) : undefined;
     return id !== undefined && sees.has(id);
   };
@@ -642,15 +649,20 @@ export function createApi(svc: Service): Hono {
     const np = await nowPlaying(cfg);
     // Which file of the library it is, so the phone can take over in VLC.
     const media = np.active && np.file ? kodiMedia(db, prefix, np.file) : undefined;
-    // One of the owner's live channels.
-    const live = np.channel ? channelOnAir(db, svc.settings().liveGuides, np.channel, Date.now()) : null;
+    // One of the owner's live channels: not a radio station (one may share a TV channel's name).
+    const live = np.channel && np.channelType !== 'radio' ? channelOnAir(db, svc.settings().liveGuides, np.channel, Date.now()) : null;
+    // A radio station, and what it plays when Lumen says (not while it starts, nor when that can't be read).
+    const radio =
+      np.channel && np.channelType === 'radio'
+        ? { station: np.channel, now: await radioNow(cfg).then((r) => (r.station === np.channel ? r.now : null), () => null) }
+        : null;
     // Kids mode: only one of the kid's titles, or a channel for kids, is shown; anything else only as "something else is playing".
     const sees = kidSees(c);
     if (sees && np.active && !live?.kids) {
       const id = itemOfMedia(media);
       if (id === undefined || !sees.has(id)) return c.json({ active: true, hidden: true });
     }
-    return c.json({ ...np, ...(media ? { media } : {}), ...(live ? { live } : {}) });
+    return c.json({ ...np, ...(media ? { media } : {}), ...(live ? { live } : {}), ...(radio ? { radio } : {}) });
   });
 
   api.get('/kodi/streams', async (c) => {

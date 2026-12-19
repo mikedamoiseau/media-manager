@@ -367,6 +367,8 @@ export interface NowPlaying {
   audio?: AudioStream;
   /** One of the owner's live channels plays: it, with what's on and what's next */
   live?: LiveChannel;
+  /** A radio station plays (Lumen's): it, and the song or programme when the station tells it */
+  radio?: { station: string; now: string | null };
 }
 
 export interface AudioStream {

@@ -2922,7 +2922,7 @@ select option {
   }
 
   .tabbar {
-    gap: 12px;
+    gap: 8px;
   }
 
   .tab {
@@ -2930,7 +2930,8 @@ select option {
   }
 }
 
-@media (min-width: 1200px) {
+/* Six tabs and the now-playing bar: the wide spacing once there is room for both. */
+@media (min-width: 1360px) {
   .chrome {
     gap: 52px;
   }
@@ -5362,4 +5363,74 @@ select option {
   .story-zoom {
     animation: none;
   }
+}
+
+/* ---------- radio ---------- */
+
+.radio-now {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin: 0 var(--gutter) 16px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--rideau);
+  color: var(--lampe);
+}
+
+.radio-now h2 {
+  color: var(--ecran);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.radio-song {
+  white-space: pre-line;
+  color: var(--ecran);
+  opacity: 0.85;
+  margin-top: 2px;
+}
+
+.radio-grid {
+  list-style: none;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+  padding: 0 var(--gutter) 24px;
+}
+
+.radio-station {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--rideau);
+  color: var(--ecran);
+  text-align: left;
+  font-weight: 600;
+}
+
+.radio-station:hover {
+  filter: brightness(1.15);
+}
+
+.radio-station.is-on {
+  box-shadow: inset 0 0 0 2px var(--lampe);
+}
+
+.radio-name {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.radio-num {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--brume);
+  font-variant-numeric: tabular-nums;
 }

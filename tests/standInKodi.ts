@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 /**
- * A stand-in Kodi: answers what Play and Stop ask, and keeps every call. `answers`: other methods' results;
+ * A stand-in Kodi: answers what Play and Stop ask, and keeps every call. `answers`: other methods' results (or a function of the call's params);
  * `refused`: items Player.Open fails for, as Kodi does for a file it can't open; `invalid`: methods Kodi answers
  * "Invalid params" (a skin setting the skin doesn't have); `down.now`: every call fails, as on a network hiccup;
  * `hold.until`: calls are kept, and answered once it settles (a TV slow to answer).
@@ -24,7 +24,8 @@ export async function standInKodi() {
       calls.push({ method: m.method, params: m.params });
       await hold.until;
       const refuse = m.method === 'Player.Open' && refused.some((r) => JSON.stringify(r) === JSON.stringify(m.params.item));
-      const result = m.method === 'Player.GetActivePlayers' ? players : m.method in answers ? answers[m.method] : 'OK';
+      const answer = answers[m.method];
+      const result = m.method === 'Player.GetActivePlayers' ? players : m.method in answers ? (typeof answer === 'function' ? answer(m.params) : answer) : 'OK';
       const error = refuse ? { code: -32100, message: 'Failed to execute method.' } : invalid.has(m.method) ? { code: -32602, message: 'Invalid params.' } : null;
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify(error ? { id: m.id, jsonrpc: '2.0', error } : { id: m.id, jsonrpc: '2.0', result }));

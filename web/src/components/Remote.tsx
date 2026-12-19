@@ -113,6 +113,12 @@ export function Remote() {
           <div className="np-inner">
             {live ? (
               <LiveCard live={live} />
+            ) : active && np.radio ? (
+              <>
+                <p className="np-label">Radio</p>
+                <h2 className="np-title">{np.radio.station}</h2>
+                {np.radio.now && <p className="radio-song">{np.radio.now}</p>}
+              </>
             ) : active ? (
               <>
                 <p className="np-label">{np.showTitle ? `${np.showTitle}${np.season ? `, season ${np.season}` : ''}${np.episode ? ` episode ${np.episode}` : ''}` : 'Now playing'}</p>

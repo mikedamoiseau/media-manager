@@ -7,21 +7,23 @@ import { Review } from './components/Review.tsx';
 import { Remote } from './components/Remote.tsx';
 import { SettingsView } from './components/Settings.tsx';
 import { LiveTv } from './components/LiveTv.tsx';
+import { Radio } from './components/Radio.tsx';
 import { TvBar } from './components/TvBar.tsx';
 import { Toasts } from './components/Toasts.tsx';
 import { KodiKeyboard } from './components/KodiKeyboard.tsx';
 import { WhosWatching } from './components/WhosWatching.tsx';
 import { KidsPlaying } from './components/Kids.tsx';
 import { YearQuestion, YearStory } from './components/YearInFilm.tsx';
-import { IconFilm, IconInbox, IconPlay, IconRemote, IconSettings, IconTv } from './components/icons.tsx';
+import { IconFilm, IconInbox, IconPlay, IconRadio, IconRemote, IconSettings, IconTv } from './components/icons.tsx';
 import { useStore, status, online, profileChoice, useProfile, yearStore } from './store.ts';
 import { rowOf } from './rows.ts';
 
-type Tab = 'library' | 'live' | 'review' | 'remote' | 'settings';
+type Tab = 'library' | 'live' | 'radio' | 'review' | 'remote' | 'settings';
 
 const TABS: Array<{ key: Tab; path: string; label: string; Icon: typeof IconFilm }> = [
   { key: 'library', path: '/', label: 'Library', Icon: IconFilm },
   { key: 'live', path: '/live', label: 'Live TV', Icon: IconTv },
+  { key: 'radio', path: '/radio', label: 'Radio', Icon: IconRadio },
   { key: 'review', path: '/review', label: 'To review', Icon: IconInbox },
   { key: 'remote', path: '/remote', label: 'Remote', Icon: IconRemote },
   { key: 'settings', path: '/settings', label: 'Settings', Icon: IconSettings },
@@ -64,7 +66,7 @@ export function App() {
 
   // Kids mode has its own live channels and library, without review, settings or off-NAS films.
   const offLimits =
-    kids && (tab === 'review' || tab === 'settings' || !!filmParams || location.startsWith('/set/') || (location.startsWith('/row/') && !rowOf(location, true)));
+    kids && (tab === 'review' || tab === 'radio' || tab === 'settings' || !!filmParams || location.startsWith('/set/') || (location.startsWith('/row/') && !rowOf(location, true)));
   useEffect(() => {
     if (offLimits) navigate('/', { replace: true });
   }, [offLimits]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -89,6 +91,9 @@ export function App() {
         <section className="page" hidden={tab !== 'live'}>
           {/* A kids profile's channels are not the grown-ups': none of their guide stays when kids mode comes or goes. */}
           {tab === 'live' && <LiveTv key={kids ? 'kids' : 'all'} />}
+        </section>
+        <section className="page" hidden={tab !== 'radio'}>
+          {tab === 'radio' && !kids && <Radio />}
         </section>
         <section className="page" hidden={tab !== 'review'}>
           {tab === 'review' && !kids && <Review />}

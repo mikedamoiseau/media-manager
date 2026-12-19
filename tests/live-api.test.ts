@@ -326,7 +326,7 @@ test("what plays: one of the owner's channels, with what's on and what's next; n
     const np = (await (await app.request('/api/kodi/now', h)).json()) as { live?: { key: string; number: number; name: string; programmes: Array<{ title: string }> } };
     assert.deepEqual([np.live?.key, np.live?.number, np.live?.name], ['TF1.fr@SD', 2, 'TF1']);
     assert.deepEqual(np.live?.programmes.map((p) => p.title), ['Le 13h', 'Météo'], "what's on, then next");
-    assert.ok(kodi.calls.some((c) => c.method === 'Player.GetItem' && (c.params.properties as string[]).includes('channel')));
+    assert.ok(kodi.calls.some((c) => c.method === 'Player.GetItem' && ['channel', 'channeltype'].every((p) => (c.params.properties as string[]).includes(p))));
     // A kid sees nothing of it.
     setParentsCode(db, '4821');
     const kid = addProfile(db, { name: 'Kid', color: PROFILE_COLORS[2], kids: true });
@@ -336,6 +336,27 @@ test("what plays: one of the owner's channels, with what's on and what's next; n
     assert.equal(((await (await app.request('/api/kodi/now', h)).json()) as { live?: unknown }).live, undefined);
     kodi.answers['Player.GetItem'] = { item: { type: 'movie', id: 3, label: 'TF1', title: 'TF1' } };
     assert.equal(((await (await app.request('/api/kodi/now', h)).json()) as { live?: unknown }).live, undefined);
+    // A radio station of the same name as one of the owner's channels: the radio, with what it plays.
+    kodi.players.splice(0, 1, { playerid: 0, type: 'audio' });
+    kodi.answers['Player.GetItem'] = { item: { type: 'channel', channeltype: 'radio', id: 610, label: 'TF1', channel: 'TF1' } };
+    kodi.answers['XBMC.GetInfoBooleans'] = { 'PVR.IsPlayingRadio': true };
+    kodi.answers['XBMC.GetInfoLabels'] = { 'MusicPlayer.ChannelName': 'TF1', 'Window(home).Property(lumen.radio.now)': 'Song – Singer', 'Window(home).Property(lumen.radio.for)': 'TF1' };
+    const radio = (await (await app.request('/api/kodi/now', h)).json()) as { live?: unknown; radio?: unknown };
+    assert.equal(radio.live, undefined);
+    assert.deepEqual(radio.radio, { station: 'TF1', now: 'Song – Singer' });
+    // Lumen's text not there (a station starting), or not readable: the station still, with the TV's controls.
+    kodi.answers['XBMC.GetInfoBooleans'] = { 'PVR.IsPlayingRadio': false };
+    assert.deepEqual(((await (await app.request('/api/kodi/now', h)).json()) as { radio?: unknown }).radio, { station: 'TF1', now: null });
+    kodi.invalid.add('XBMC.GetInfoLabels');
+    kodi.answers['XBMC.GetInfoBooleans'] = { 'PVR.IsPlayingRadio': true };
+    assert.deepEqual(((await (await app.request('/api/kodi/now', h)).json()) as { radio?: unknown }).radio, { station: 'TF1', now: null });
+    // A Kodi that doesn't say a channel's kind: the audio player's is a radio station.
+    kodi.invalid.delete('XBMC.GetInfoLabels');
+    kodi.answers['Player.GetItem'] = { item: { type: 'channel', id: 610, label: 'TF1', channel: 'TF1' } };
+    assert.equal(((await (await app.request('/api/kodi/now', h)).json()) as { live?: unknown }).live, undefined);
+    // Not a kids channel for a kid, though named as one: not theirs to control.
+    svc.setLiveKids('TF1.fr@SD', true);
+    assert.equal((await app.request('/api/kodi/remote', { method: 'POST', body: JSON.stringify({ action: 'playpause' }), headers: { ...h.headers, 'content-type': 'application/json', 'x-profile': String(kid.id) } })).status, 403);
   } finally {
     kodi.server.close();
   }

@@ -294,3 +294,11 @@ export const IconMoon = (p: P) => (
     <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" />
   </svg>
 );
+export const IconRadio = (p: P) => (
+  <svg {...base(p)}>
+    <rect x="3" y="8" width="18" height="12" rx="2" />
+    <path d="M7 8l10-4" />
+    <circle cx="15.5" cy="14" r="2.5" />
+    <path d="M6.5 12.5h4M6.5 15.5h4" />
+  </svg>
+);

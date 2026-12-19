@@ -229,8 +229,10 @@ export interface NowPlaying {
   subtitlesOn?: boolean;
   subtitle?: SubtitleStream;
   audio?: AudioStream;
-  /** A live TV channel plays: its name, as the TVs' list gives it */
+  /** A live TV channel or a radio station plays: its name, as the TVs' list gives it */
   channel?: string;
+  /** that channel's kind: a radio station or a TV channel */
+  channelType?: 'tv' | 'radio';
 }
 
 export interface AudioStream {
@@ -291,8 +293,8 @@ export async function nowPlaying(cfg: KodiConfig): Promise<NowPlaying> {
   if (!p) return { active: false, volume: app.volume, muted: app.muted };
   const [item, props] = await Promise.all([
     kodiCall<{
-      item: { type?: string; label: string; channel?: string; title?: string; showtitle?: string; season?: number; episode?: number; year?: number; file?: string; art?: Record<string, string> };
-    }>(cfg, 'Player.GetItem', { playerid: p.playerid, properties: ['title', 'showtitle', 'season', 'episode', 'year', 'file', 'art', 'channel'] }),
+      item: { type?: string; label: string; channel?: string; channeltype?: string; title?: string; showtitle?: string; season?: number; episode?: number; year?: number; file?: string; art?: Record<string, string> };
+    }>(cfg, 'Player.GetItem', { playerid: p.playerid, properties: ['title', 'showtitle', 'season', 'episode', 'year', 'file', 'art', 'channel', 'channeltype'] }),
     kodiCall<{
       time: { hours: number; minutes: number; seconds: number };
       totaltime: { hours: number; minutes: number; seconds: number };
@@ -328,6 +330,8 @@ export async function nowPlaying(cfg: KodiConfig): Promise<NowPlaying> {
     audio: hasIndex(props.currentaudiostream) ? toAudio(props.currentaudiostream) : undefined,
     // A live channel's item is named after the channel (its title is the programme on now, from Kodi's guide).
     channel: it.type === 'channel' ? it.channel || it.label : undefined,
+    // Kodi says which; when it doesn't, radio plays in its audio player.
+    channelType: it.type === 'channel' ? ((it.channeltype ?? (p.type === 'audio' ? 'radio' : 'tv')) === 'radio' ? 'radio' : 'tv') : undefined,
   };
 }
 

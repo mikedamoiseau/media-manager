@@ -15,6 +15,7 @@ discussion before it is built.
 | 8 | Live TV | Large | Done: [design](superpowers/specs/2026-10-28-live-tv-design.md) |
 | 9 | Move the app off the M1 | Medium | Idea (parked) |
 | 10 | Age ratings on the TVs | Small | Done |
+| 11 | Radio | Small | Done: [design](superpowers/specs/2026-12-19-radio-design.md) |
 
 ## 1. Who's watching (profiles)
 
@@ -138,3 +139,12 @@ Done: the app writes the FSK rating ("FSK 12") into Kodi's library for every
 title on the NAS that TMDB has one for, and again after each Kodi sync. Titles
 without one keep Kodi's rating. The Lumen skin shows it as a badge. A
 "Refresh" in Kodi brings the US rating back until the next sync.
+
+## 11. Radio
+
+Lumen 0.13.0 plays French and Belgian radio stations on the TVs, from its own
+station list. The phone should pick one as it picks a live TV channel.
+
+Done: a Radio tab with the TV's stations, Lumen's groups as filters, a tap to
+play one on the TV in the group picked, and what the station plays (on the
+page and the Remote). Not in kids mode.
