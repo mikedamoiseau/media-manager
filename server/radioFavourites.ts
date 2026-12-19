@@ -8,6 +8,8 @@ import { dirname, join } from 'node:path';
  * Read and written without blocking: the share may stall.
  */
 export const RADIO_FAVOURITES = 'lumenradiofavourites';
+/** Set to a value the TV hasn't seen, it reads the favourites again within a second (Lumen's timer), in any window. */
+export const FAVOURITES_REQUEST = 'lumenradiofavsrequest';
 
 export const favouritesFile = (liveFile: string): string => join(dirname(liveFile), 'radio-favourites.json');
 

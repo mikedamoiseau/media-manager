@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -214,4 +214,26 @@ test("a TV without a place for the radio favourites is told the app's, next to t
   u.svc.kodiConnected('tv1');
   await u.svc.syncFavouritesPlaces();
   assert.deepEqual(setAt(u), []);
+});
+
+test('a star saved: each connected TV is asked to read the favourites again, with a value it has not seen; one that cannot be asked yet is left to its Radio tab', async () => {
+  const { FAVOURITES_REQUEST } = await import('../server/radioFavourites.ts');
+  const root = mkdtempSync(join(tmpdir(), 'share-'));
+  using s = await setup('', 'smb://nas/video/MEDIA', { mediaRoot: join(root, 'MEDIA'), liveFile: join(root, 'IPTV', 'channels.m3u') });
+  s.svc.kodiConnected('tv1');
+  await s.svc.favouritesSaved();
+  await s.svc.favouritesSaved();
+  const asked = s.kodi.calls.filter((c) => c.method === 'Settings.SetSkinSettingValue' && c.params.setting === FAVOURITES_REQUEST).map((c) => c.params.value);
+  assert.equal(asked.length, 2);
+  assert.notEqual(asked[0], asked[1], 'the same value again would sync nothing');
+  assert.ok(asked.every((v) => typeof v === 'string'));
+  // A Lumen that hasn't saved the string yet refuses it until Kodi restarts: no error, nothing said.
+  s.kodi.invalid.add('Settings.SetSkinSettingValue');
+  const warn = mock.method(console, 'warn', () => {});
+  try {
+    await s.svc.favouritesSaved();
+    assert.equal(warn.mock.calls.filter((c) => String(c.arguments[0]).includes('read the favourites again')).length, 0);
+  } finally {
+    warn.mock.restore();
+  }
 });

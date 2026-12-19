@@ -29,7 +29,7 @@ export function radioRoutes(api: Hono, tvOf: (c: Context) => { cfg: KodiConfig }
     const r = await setFavourite(favouritesFile(liveFile()), b.name, b.on);
     if (r === 'not_mounted') return c.json({ error: "The NAS folder for the TVs' files isn't there: favourites not saved", code: r }, 409);
     if (r === 'unreadable') return c.json({ error: "The TVs' favourites file isn't one the app can read: left as it is", code: r }, 409);
-    // The share is there: a TV that had no place for the file yet is told it.
+    // The TVs read the favourites again (and one that had no place for the file yet is told it).
     saved();
     return c.json({ favourites: r });
   });

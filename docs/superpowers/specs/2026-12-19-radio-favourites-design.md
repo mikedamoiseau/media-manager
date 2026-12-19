@@ -17,6 +17,10 @@ when its Radio or Favourites tab opens; it doesn't notice a change while idle.
   A favourite plays in All, as Lumen's own favourites. The Remote's station row steps through the favourites when
   that filter is picked.
 
+- After a star is saved, each connected TV is asked to read the file again: `lumenradiofavsrequest` set to a value it
+  hasn't seen (Lumen's timer syncs within a second, in any window). A Lumen that hasn't saved that string yet refuses
+  it ("Invalid params") until Kodi restarts: that TV syncs when its Radio tab opens.
+
 ## Decided by the owner (2026-12-19)
 
 Show and edit: the app writes this file, a NAS write besides the Live TV and kids files.

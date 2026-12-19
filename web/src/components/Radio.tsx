@@ -146,7 +146,7 @@ export function Radio() {
     try {
       const r = await api.put<{ favourites: string[] }>('/api/radio/favourites', { name: s.name, on });
       set(r.favourites);
-      toast(`${s.name} ${on ? 'added to' : 'removed from'} favourites: the TVs take it when their Radio tab opens`);
+      toast(`${s.name} ${on ? 'added to' : 'removed from'} favourites on the TVs`);
     } catch (e) {
       set(favs);
       toast((e as Error).message, 'error');

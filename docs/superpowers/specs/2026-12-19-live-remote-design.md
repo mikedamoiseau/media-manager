@@ -12,7 +12,9 @@ one audio track. Observed on the Pi with a station playing: `canseek` false, `ca
 The Remote asks Kodi what the item allows instead of guessing from its kind. `/api/kodi/now` gains:
 
 - `canSeek`: Kodi's `canseek`. Off: no back 10 s / forward 30 s.
-- `canPause`: Kodi's `canchangespeed` (false where `Player.CanPause` was false). Off: no play/pause.
+- `canPause`: Kodi's `canchangespeed`, and for a channel (Kodi says no channel changes speed: that is about
+  fast-forward) `Player.PauseEnabled`. A radio station pauses (Lumen's test on the Pi); a live channel without
+  time-shift doesn't. Off: no play/pause. (Kodi 21 has no `Player.CanPause`: unknown, it reads false.)
 - `subtitleCount`, `audioCount`: how many tracks. No subtitles: no Subtitles button. One audio track or none: no
   Audio button.
 

@@ -10,7 +10,7 @@ import { type KodiConfig, KodiError, kodiCall, discoverKodi, detectPathPrefix, l
 import { listProfiles, type Profile } from './profiles.ts';
 import { hasParentsCode, kidsProfile, kidsProfiles, bedtimeStop, isBedtime, allowedItems, parentsCodeForTvs, setParentsCode as storeParentsCode, type KidsProfile } from './kids.ts';
 import { holdsNext, entryName, nextLabel, tellSkin, type KidOnTv } from './holdNext.ts';
-import { RADIO_FAVOURITES, favouritesFile, shareMounted } from './radioFavourites.ts';
+import { FAVOURITES_REQUEST, RADIO_FAVOURITES, favouritesFile, shareMounted } from './radioFavourites.ts';
 import { syncKidsTag, kidsViewProfile, syncSkinString, kidsFile, kidsFilesText, KIDS_FILES, LUMEN_PIN } from './kidsTag.ts';
 import { syncAgeRatings } from './kodiRatings.ts';
 import { syncFromKodi, matchPending, enrichTitles } from './metadata.ts';
@@ -119,6 +119,7 @@ export class Service extends EventEmitter {
   private skinTurn: Promise<void> = Promise.resolve();
   private skinStringTurn: Promise<void> = Promise.resolve();
   private favouritesTurn: Promise<void> = Promise.resolve();
+  private favouritesAsks = 0;
   private kodiScanTurn: Promise<void> = Promise.resolve();
   /** What a TV refused, by `<tv id> <skin string>`. */
   private skinStringErrors = new Map<string, string>();
@@ -477,7 +478,28 @@ export class Service extends EventEmitter {
       const file = favouritesFile(liveFile);
       const tvs = this.tvs().filter((t) => this.liveTvs.has(t.id) && (!only || only(t.id, RADIO_FAVOURITES)));
       if (!tvs.length || !(await shareMounted(file))) return;
-      for (const tv of tvs) await this.tellFavouritesPlace(tv, kodiPath(file, mediaRoot, tv.pathPrefix));
+      // Each TV on its own: one that doesn't answer doesn't hold up the others.
+      await Promise.all(tvs.map((tv) => this.tellFavouritesPlace(tv, kodiPath(file, mediaRoot, tv.pathPrefix))));
+    });
+    this.favouritesTurn = round.catch(() => {});
+    return this.favouritesTurn;
+  }
+
+  /**
+   * A star saved from the phone: a TV that had no place for the file yet is told it, then each connected TV is asked
+   * to read the favourites again. A Lumen that hasn't saved the request string yet refuses it until Kodi restarts:
+   * that TV takes the change when its Radio tab opens.
+   */
+  favouritesSaved(): Promise<void> {
+    void this.syncFavouritesPlaces();
+    // A value never sent before: the same one again would sync nothing.
+    const value = `${Date.now()}-${++this.favouritesAsks}`;
+    const round = this.favouritesTurn.then(async () => {
+      await Promise.all(
+        this.tvs()
+          .filter((t) => this.liveTvs.has(t.id))
+          .map((tv) => kodiCall(tv, 'Settings.SetSkinSettingValue', { setting: FAVOURITES_REQUEST, value }).catch(() => {})),
+      );
     });
     this.favouritesTurn = round.catch(() => {});
     return this.favouritesTurn;

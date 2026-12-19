@@ -320,11 +320,12 @@ export async function nowPlaying(cfg: KodiConfig): Promise<NowPlaying> {
     }),
   ]);
   const it = item.item;
-  // Kodi says no live channel changes speed, though one with time-shift pauses: then asked whether it can pause.
+  // Kodi says no channel changes speed (that is about fast-forward), though a radio station, or a channel with
+  // time-shift, pauses: then asked whether pausing is on. (Kodi 21 has no Player.CanPause: unknown, it reads false.)
   const canPause =
     props.canchangespeed !== false ||
-    (await kodiCall<Record<string, boolean>>(cfg, 'XBMC.GetInfoBooleans', { booleans: ['Player.CanPause'] }).then(
-      (r) => r['Player.CanPause'] !== false,
+    (await kodiCall<Record<string, boolean>>(cfg, 'XBMC.GetInfoBooleans', { booleans: ['Player.PauseEnabled'] }).then(
+      (r) => r['Player.PauseEnabled'] !== false,
       () => true,
     ));
   return {

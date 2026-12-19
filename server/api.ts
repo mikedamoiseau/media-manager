@@ -271,7 +271,7 @@ export function createApi(svc: Service): Hono {
 
   // ---------- radio (Lumen's, read from the TV) ----------
 
-  radioRoutes(api, kodi, () => svc.settings().liveFile, () => void svc.syncFavouritesPlaces());
+  radioRoutes(api, kodi, () => svc.settings().liveFile, () => void svc.favouritesSaved());
 
   // ---------- Up next and the sleep timer ----------
 
