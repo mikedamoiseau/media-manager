@@ -24,7 +24,32 @@ export interface RadioNow {
 /** A group as a filter: Kodi's group of every station is All. */
 export const groupName = (g: { label: string; all: boolean }) => (g.all ? 'All' : g.label);
 
+const GROUP_KEY = 'mm.radioGroup';
+
+/** This device's Radio filter (a group's label), '' when none. */
+export function readRadioGroup(): string {
+  try {
+    return localStorage.getItem(GROUP_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function keepRadioGroup(label: string): void {
+  try {
+    localStorage.setItem(GROUP_KEY, label);
+  } catch {
+    // Private mode: kept for this visit only.
+  }
+}
+
 /** The group shown: this device's when the TV has it, else All. */
 export function shownGroup(groups: RadioList['groups'], kept: string): RadioList['groups'][number] | undefined {
   return groups.find((g) => g.label === kept) ?? groups.find((g) => g.all) ?? groups[0];
+}
+
+/** The group a station row steps through: this device's filter when the station is in it, else All. */
+export function zapStations(groups: RadioList['groups'], kept: string, station: string): RadioList['groups'][number] | undefined {
+  const has = (g: RadioList['groups'][number] | undefined) => (g?.stations.some((s) => s.name === station) ? g : undefined);
+  return has(groups.find((g) => g.label === kept)) ?? has(groups.find((g) => g.all));
 }

@@ -236,6 +236,11 @@ export interface NowPlaying {
   channel?: string;
   /** that channel's kind: a radio station or a TV channel */
   channelType?: 'tv' | 'radio';
+  canSeek?: boolean;
+  canPause?: boolean;
+  /** how many tracks, when Kodi says */
+  subtitleCount?: number;
+  audioCount?: number;
 }
 
 export interface AudioStream {
@@ -305,12 +310,23 @@ export async function nowPlaying(cfg: KodiConfig): Promise<NowPlaying> {
       subtitleenabled: boolean;
       currentsubtitle?: KodiSubtitle | null;
       currentaudiostream?: KodiAudio | null;
+      canseek?: boolean;
+      canchangespeed?: boolean;
+      subtitles?: unknown[];
+      audiostreams?: unknown[];
     }>(cfg, 'Player.GetProperties', {
       playerid: p.playerid,
-      properties: ['time', 'totaltime', 'speed', 'subtitleenabled', 'currentsubtitle', 'currentaudiostream'],
+      properties: ['time', 'totaltime', 'speed', 'subtitleenabled', 'currentsubtitle', 'currentaudiostream', 'canseek', 'canchangespeed', 'subtitles', 'audiostreams'],
     }),
   ]);
   const it = item.item;
+  // Kodi says no live channel changes speed, though one with time-shift pauses: then asked whether it can pause.
+  const canPause =
+    props.canchangespeed !== false ||
+    (await kodiCall<Record<string, boolean>>(cfg, 'XBMC.GetInfoBooleans', { booleans: ['Player.CanPause'] }).then(
+      (r) => r['Player.CanPause'] !== false,
+      () => true,
+    ));
   return {
     active: true,
     playerId: p.playerid,
@@ -331,6 +347,11 @@ export async function nowPlaying(cfg: KodiConfig): Promise<NowPlaying> {
     subtitlesOn: props.subtitleenabled,
     subtitle: hasIndex(props.currentsubtitle) ? toSubtitle(props.currentsubtitle) : undefined,
     audio: hasIndex(props.currentaudiostream) ? toAudio(props.currentaudiostream) : undefined,
+    // What Kodi allows (a live stream doesn't seek, nor pause without time-shift); not said: allowed.
+    canSeek: props.canseek !== false,
+    canPause,
+    subtitleCount: props.subtitles?.length,
+    audioCount: props.audiostreams?.length,
     // A live channel's item is named after the channel (its title is the programme on now, from Kodi's guide).
     channel: it.type === 'channel' ? it.channel || it.label : undefined,
     // Kodi says which; when it doesn't, radio plays in its audio player.

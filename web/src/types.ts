@@ -365,6 +365,12 @@ export interface NowPlaying {
   subtitlesOn?: boolean;
   subtitle?: SubtitleStream;
   audio?: AudioStream;
+  /** What Kodi allows for what plays; not said: allowed */
+  canSeek?: boolean;
+  canPause?: boolean;
+  /** how many tracks, when Kodi says */
+  subtitleCount?: number;
+  audioCount?: number;
   /** One of the owner's live channels plays: it, with what's on and what's next */
   live?: LiveChannel;
   /** A radio station plays (Lumen's): it, and the song or programme when the station tells it */

@@ -11,6 +11,8 @@ import { PowerMenu } from './PowerMenu.tsx';
 import { UpNextList, SleepSheet, useEntryTitles } from './UpNext.tsx';
 import { entryLabel, sleepLabel } from '../upNext.ts';
 import { LiveCard, LiveBackdrop, ChannelZap } from './LiveOnRemote.tsx';
+import { RadioCard, RadioZap, useRadioList, cancelRadioZap } from './RadioOnRemote.tsx';
+import { controlsFor } from '../remoteControls.ts';
 import {
   IconUp, IconDown, IconLeft, IconRight, IconBack, IconHome, IconInfo, IconMenu, IconPlay, IconPause, IconStop,
   IconSkipBack, IconSkipFwd, IconVolume, IconMute, IconSubtitles, IconAudio, IconTv, IconPower, IconKeyboard, IconDevice, IconMoon,
@@ -51,6 +53,8 @@ export function Remote() {
     return () => clearInterval(t);
   }, [timed]);
 
+  // Lumen's stations while one plays: its logo, and the row to step through them (not for a kid).
+  const radioList = useRadioList(tv?.id, !kid && !!np?.active && !np.live && !!np.radio);
   useEffect(() => startFastPoll(), []);
   useEffect(() => {
     // Leave Enter and Space to focused buttons. Once the user navigates Kodi, they mean OK and play/pause.
@@ -93,12 +97,15 @@ export function Remote() {
   const playing = active && (np.speed ?? 0) !== 0;
   // One of the owner's live channels plays (never for a kid: what's on is hidden from them).
   const live = active ? np.live : undefined;
+  const radio = active && !live ? np.radio : undefined;
   // The link is ready before the tap: Safari opens VLC only straight from a tap.
   const handoff = isIOS && active ? handoffLink(location.origin, np, vlcBack(), Date.now().toString(36), tv.id, profileChoice.get() ?? undefined) : null;
   // Up next and the sleep timer are for grown-ups.
   const first = !kid && active && !live ? tv.upNext[0] : undefined;
   const next = first && [[titleOf(first).title, entryLabel(first)].filter(Boolean).join(', '), first.episodeTitle].filter(Boolean).join(' · ');
   const sleep = kid ? null : sleepLabel(tv.sleep, Date.now(), !!np?.showTitle);
+  // What Kodi says works for what plays (a live stream doesn't seek; a radio station has no subtitles).
+  const can = controlsFor(np);
 
   return (
     <>
@@ -114,11 +121,7 @@ export function Remote() {
             {live ? (
               <LiveCard live={live} />
             ) : active && np.radio ? (
-              <>
-                <p className="np-label">Radio</p>
-                <h2 className="np-title">{np.radio.station}</h2>
-                {np.radio.now && <p className="radio-song">{np.radio.now}</p>}
-              </>
+              <RadioCard station={np.radio.station} now={np.radio.now} list={radioList} />
             ) : active ? (
               <>
                 <p className="np-label">{np.showTitle ? `${np.showTitle}${np.season ? `, season ${np.season}` : ''}${np.episode ? ` episode ${np.episode}` : ''}` : 'Now playing'}</p>
@@ -176,18 +179,34 @@ export function Remote() {
         </section>
 
         {!kid && live && <ChannelZap live={live} tvName={tv.name} />}
+        {!kid && radio && radioList && <RadioZap station={radio.station} list={radioList} tvName={tv.name} />}
 
-        <div className="transport" aria-label="Playback">
-          <button className="round" onClick={() => void send('rewind')} aria-label="Back 10 seconds" disabled={!active}>
-            <IconSkipBack />
-          </button>
-          <button className="round big" onClick={() => void send('playpause')} aria-label={playing ? 'Pause' : 'Play'} disabled={!active}>
-            {playing ? <IconPause size={30} /> : <IconPlay size={30} />}
-          </button>
-          <button className="round" onClick={() => void send('forward')} aria-label="Forward 30 seconds" disabled={!active}>
-            <IconSkipFwd />
-          </button>
-          <button className="round" onClick={() => void send('stop')} aria-label="Stop" disabled={!active}>
+        <div className={`transport${can.seek ? '' : ' is-live'}`} aria-label="Playback">
+          {can.seek && (
+            <button className="round" onClick={() => void send('rewind')} aria-label="Back 10 seconds" disabled={!active}>
+              <IconSkipBack />
+            </button>
+          )}
+          {can.pause && (
+            <button className="round big" onClick={() => void send('playpause')} aria-label={playing ? 'Pause' : 'Play'} disabled={!active}>
+              {playing ? <IconPause size={30} /> : <IconPlay size={30} />}
+            </button>
+          )}
+          {can.seek && (
+            <button className="round" onClick={() => void send('forward')} aria-label="Forward 30 seconds" disabled={!active}>
+              <IconSkipFwd />
+            </button>
+          )}
+          <button
+            className="round"
+            onClick={() => {
+              // Station taps not yet sent would start one again.
+              cancelRadioZap();
+              void send('stop');
+            }}
+            aria-label="Stop"
+            disabled={!active}
+          >
             <IconStop />
           </button>
         </div>
@@ -227,13 +246,17 @@ export function Remote() {
           </div>
 
           <div className="remote-keys">
-            <button onClick={() => setPicker('subtitles')} disabled={!active}>
-              <IconSubtitles />{' '}
-              <span>{active && np.subtitlesOn && np.subtitle ? languageName(np.subtitle.language) : active ? 'Subtitles off' : 'Subtitles'}</span>
-            </button>
-            <button onClick={() => setPicker('audio')} disabled={!active}>
-              <IconAudio /> <span>{active && np.audio ? languageName(np.audio.language) : 'Audio'}</span>
-            </button>
+            {can.subtitles && (
+              <button onClick={() => setPicker('subtitles')} disabled={!active}>
+                <IconSubtitles />{' '}
+                <span>{active && np.subtitlesOn && np.subtitle ? languageName(np.subtitle.language) : active ? 'Subtitles off' : 'Subtitles'}</span>
+              </button>
+            )}
+            {can.audio && (
+              <button onClick={() => setPicker('audio')} disabled={!active}>
+                <IconAudio /> <span>{active && np.audio ? languageName(np.audio.language) : 'Audio'}</span>
+              </button>
+            )}
             <button onClick={() => typingForKodi.set(true)}>
               <IconKeyboard /> <span>Keyboard</span>
             </button>

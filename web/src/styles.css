@@ -5434,3 +5434,15 @@ select option {
   color: var(--brume);
   font-variant-numeric: tabular-nums;
 }
+
+/* The Remote's card while a radio station plays: back to the stations. */
+.np-stations {
+  justify-self: start;
+  margin-top: 10px;
+}
+
+/* No seeking (a live stream): what's left sits in the middle. */
+.transport.is-live {
+  justify-content: center;
+  gap: 32px;
+}

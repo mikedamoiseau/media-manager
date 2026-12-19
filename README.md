@@ -16,8 +16,8 @@ Built for one household's setup: a Synology share mounted on a Mac, a Kodi box o
 - *Play on TV* sends the file to Kodi and resumes where you stopped.
 - The play button goes to Kodi on the TV or to VLC on this device: the menu beside it switches, and the button remembers the last one used. Both go on from where you stopped, on either. VLC streams the original file, with every audio and subtitle track; on a computer it gets a small playlist to open.
 - Trailers play in the app, or on the TV through Kodi's YouTube add-on.
-- *Radio* lists the stations of the Lumen skin's radio on the TV (France, Belgium) and plays one there, with the song or programme it tells. Not in kids mode.
-- A Kodi remote: d-pad, play/pause, seek, volume, subtitle and audio tracks, and a now-playing bar.
+- *Radio* lists the stations of the Lumen skin's radio on the TV (France, Belgium) and plays one there, with the song or programme it tells. On the Remote, − and + step through the stations of the filter picked. Not in kids mode.
+- A Kodi remote: d-pad, play/pause, seek, volume, subtitle and audio tracks, and a now-playing bar. It shows only what Kodi says works for what plays: no seeking on live TV or radio, no subtitle or audio button without a choice.
 - Tap the device icon beside the tabs to see room names and switch TVs. Change the icons for this device in *Settings → TVs*.
 - When Kodi shows its on-screen keyboard (a YouTube search, a password), the phone's keyboard comes up instead, on any screen.
 

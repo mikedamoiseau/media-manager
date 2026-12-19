@@ -1,31 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.ts';
 import { toast, tvChoice, useTv } from '../store.ts';
-import { groupName, shownGroup, type RadioList, type RadioNow, type RadioStation } from '../radio.ts';
+import { groupName, keepRadioGroup, readRadioGroup, shownGroup, type RadioList, type RadioNow, type RadioStation } from '../radio.ts';
 import { ProfileBadge } from './WhosWatching.tsx';
 import { ChannelLogo } from './LiveTv.tsx';
 import { IconRadio } from './icons.tsx';
 
-const GROUP_KEY = 'mm.radioGroup';
 /** Lumen reads what a station plays about every 20 s. */
 const NOW_EVERY = 20_000;
 /** A station still opening when the server stopped waiting for Kodi (10 s) is asked about this long after: about 20 s from the tap. */
 const PLAY_CHECK_MS = 10_000;
-
-function readGroup(): string {
-  try {
-    return localStorage.getItem(GROUP_KEY) ?? '';
-  } catch {
-    return '';
-  }
-}
 
 /** The radio stations of this device's TV (Lumen's), by its groups. A tap plays one there, in the group shown. */
 export function Radio() {
   const tv = useTv();
   const [list, setList] = useState<RadioList | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [kept, setKept] = useState(readGroup);
+  const [kept, setKept] = useState(readRadioGroup);
   const [now, setNow] = useState<RadioNow | null>(null);
   const [asked, setAsked] = useState(0);
   const chosen = useRef<HTMLButtonElement>(null);
@@ -99,11 +90,7 @@ export function Radio() {
 
   const pick = (label: string) => {
     setKept(label);
-    try {
-      localStorage.setItem(GROUP_KEY, label);
-    } catch {
-      /* private mode */
-    }
+    keepRadioGroup(label);
   };
 
   const play = async (s: RadioStation) => {
