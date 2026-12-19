@@ -25,7 +25,7 @@ export async function standInKodi() {
       await hold.until;
       const refuse = m.method === 'Player.Open' && refused.some((r) => JSON.stringify(r) === JSON.stringify(m.params.item));
       const answer = answers[m.method];
-      const result = m.method === 'Player.GetActivePlayers' ? players : m.method in answers ? (typeof answer === 'function' ? answer(m.params) : answer) : 'OK';
+      const result = m.method === 'Player.GetActivePlayers' ? players : m.method in answers ? (typeof answer === 'function' ? await answer(m.params) : answer) : 'OK';
       const error = refuse ? { code: -32100, message: 'Failed to execute method.' } : invalid.has(m.method) ? { code: -32602, message: 'Invalid params.' } : null;
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify(error ? { id: m.id, jsonrpc: '2.0', error } : { id: m.id, jsonrpc: '2.0', result }));

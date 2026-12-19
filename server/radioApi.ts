@@ -23,7 +23,7 @@ export function radioRoutes(api: Hono, tvOf: (c: Context) => { cfg: KodiConfig }
     const b = (typeof body === 'object' && body !== null ? body : {}) as { name?: unknown; number?: unknown; group?: unknown };
     if (typeof b.name !== 'string' || !Number.isInteger(b.number) || typeof b.group !== 'string') return c.json({ error: 'A station (name, number) and a group are expected' }, 400);
     const r = await startStation(tvOf(c).cfg, { name: b.name, number: b.number as number, group: b.group });
-    if (r === 'started') return c.json({ ok: true });
+    if (r === 'started' || r === 'starting') return c.json({ ok: true, starting: r === 'starting' });
     const why = REFUSED[r];
     return c.json({ error: why.error, code: r }, why.status);
   });

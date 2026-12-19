@@ -66,7 +66,7 @@ export async function startStation(
   cfg: KodiConfig,
   want: { name: string; number: number; group: string },
   call: typeof kodiCall = kodiCall,
-): Promise<'started' | 'kids_view' | 'kids_unknown' | 'not_loaded' | 'no_radio'> {
+): Promise<'started' | 'starting' | 'kids_view' | 'kids_unknown' | 'not_loaded' | 'no_radio'> {
   const kidsView = await kidsViewOn(cfg, call);
   if (kidsView === undefined) return 'kids_unknown';
   if (kidsView) return 'kids_view';
@@ -82,18 +82,29 @@ export async function startStation(
   if (audio && (await call<{ item: { id?: number } }>(cfg, 'Player.GetItem', { playerid: audio.playerid })).item.id === ch.channelid) {
     await call(cfg, 'Player.Stop', { playerid: audio.playerid });
   }
+  // Kodi answers Player.Open once the stream has opened, which took over 10 s on the Pi (2026-12-19): the TV
+  // answered all the above, so no answer by then is a station still opening, not a TV gone.
+  const open = (item: object) =>
+    call(cfg, 'Player.Open', { item }, OPEN_WAIT).then(
+      () => 'started' as const,
+      (e) => {
+        if (e instanceof KodiError && e.timedOut) return 'starting' as const;
+        throw e;
+      },
+    );
   if (client) {
     const file = `pvr://channels/radio/${encodeURIComponent(g.label)}@${g.channelgroupid === r.all ? -1 : ch.clientid}/${client.instanceid}@${client.addonid}_${ch.uniqueid}.pvr`;
     try {
-      await call(cfg, 'Player.Open', { item: { file } }, 10000);
-      return 'started';
+      return await open({ file });
     } catch (e) {
       if (!(e instanceof KodiError && e.code === 'rpc')) throw e;
     }
   }
-  await call(cfg, 'Player.Open', { item: { channelid: ch.channelid } }, 10000);
-  return 'started';
+  return open({ channelid: ch.channelid });
 }
+
+/** How long a station's start is waited for before it counts as still opening. */
+const OPEN_WAIT = 10_000;
 
 const NOW = 'Window(home).Property(lumen.radio.now)';
 const FOR = 'Window(home).Property(lumen.radio.for)';

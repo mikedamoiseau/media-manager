@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.ts';
-import { toast, useTv } from '../store.ts';
+import { toast, tvChoice, useTv } from '../store.ts';
 import { groupName, shownGroup, type RadioList, type RadioNow, type RadioStation } from '../radio.ts';
 import { ProfileBadge } from './WhosWatching.tsx';
 import { ChannelLogo } from './LiveTv.tsx';
@@ -9,6 +9,8 @@ import { IconRadio } from './icons.tsx';
 const GROUP_KEY = 'mm.radioGroup';
 /** Lumen reads what a station plays about every 20 s. */
 const NOW_EVERY = 20_000;
+/** A station still opening when the server stopped waiting for Kodi (10 s) is asked about this long after: about 20 s from the tap. */
+const PLAY_CHECK_MS = 10_000;
 
 function readGroup(): string {
   try {
@@ -27,6 +29,21 @@ export function Radio() {
   const [now, setNow] = useState<RadioNow | null>(null);
   const [asked, setAsked] = useState(0);
   const chosen = useRef<HTMLButtonElement>(null);
+  const plays = useRef(0);
+  // A station still opening when Kodi stopped waiting, and the check of whether it plays.
+  const pending = useRef<string | null>(null);
+  const check = useRef<number>(undefined);
+  useEffect(
+    () => () => {
+      window.clearTimeout(check.current);
+      pending.current = null;
+    },
+    [tv?.id],
+  );
+  // Seen playing: nothing left to check.
+  useEffect(() => {
+    if (now?.station && now.station === pending.current) pending.current = null;
+  }, [now]);
 
   // Asked again on coming back to the page: the TV may have gone into its kids view, or out of it.
   const [listAsk, setListAsk] = useState(0);
@@ -90,16 +107,40 @@ export function Radio() {
   };
 
   const play = async (s: RadioStation) => {
+    const n = ++plays.current;
+    const onTv = tvChoice.get();
+    // Kodi answers once the stream has opened, which may take over 10 s: said at once.
+    toast(`Starting ${s.name} on ${tv?.name ?? 'the TV'}`);
+    let r: { starting?: boolean };
     try {
-      await api.post('/api/radio/play', { name: s.name, number: s.number, group: group!.label });
-      toast(`Starting ${s.name} on ${tv?.name ?? 'the TV'}`);
-      setAsked((n) => n + 1);
+      r = await api.post<{ starting?: boolean }>('/api/radio/play', { name: s.name, number: s.number, group: group!.label });
+      setAsked((k) => k + 1);
     } catch (e) {
       toast((e as Error).message, 'error');
       // The TV may have changed since the list was read (its kids view, its stations).
-      setListAsk((n) => n + 1);
+      setListAsk((k) => k + 1);
+      return;
     }
+    // Still opening when Kodi stopped waiting: whether it plays, asked later, unless it showed playing before
+    // that, another station was asked for, this page left, or this device took another TV.
+    if (!r.starting || n !== plays.current) return;
+    const still = () => n === plays.current && onTv === tvChoice.get() && pending.current === s.name;
+    pending.current = s.name;
+    window.clearTimeout(check.current);
+    check.current = window.setTimeout(() => {
+      if (!still()) return;
+      const done = (say: string | null) => {
+        if (!still()) return;
+        pending.current = null;
+        if (say) toast(say, 'error');
+      };
+      api.get<RadioNow>('/api/radio/now').then(
+        (now) => done(now.station === s.name ? null : `${s.name} didn't start: its stream may be down`),
+        () => done(`Couldn't check whether ${s.name} started: ${tv?.name ?? 'the TV'} doesn't answer`),
+      );
+    }, PLAY_CHECK_MS);
   };
+
 
   let body;
   if (!tv) body = <Empty title="No Kodi connected" text="Open Settings and tap “Find TVs”." />;

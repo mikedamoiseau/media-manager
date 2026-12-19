@@ -12,9 +12,12 @@ export interface KodiConfig {
 
 export class KodiError extends Error {
   code: 'unreachable' | 'auth' | 'rpc';
-  constructor(code: KodiError['code'], message: string) {
+  /** unreachable: the call got no answer in time (the TV may still be at it), not a refusal or a dropped call */
+  timedOut: boolean;
+  constructor(code: KodiError['code'], message: string, timedOut = false) {
     super(message);
     this.code = code;
+    this.timedOut = timedOut;
   }
 }
 
@@ -31,7 +34,7 @@ export async function kodiCall<T = unknown>(cfg: KodiConfig, method: string, par
     });
   } catch (e) {
     if (e instanceof HttpError && e.status === 401) throw new KodiError('auth', 'Kodi needs a username/password');
-    throw new KodiError('unreachable', `Kodi not reachable at ${cfg.host}:${cfg.port} (${(e as Error).message})`);
+    throw new KodiError('unreachable', `Kodi not reachable at ${cfg.host}:${cfg.port} (${(e as Error).message})`, (e as Error).name === 'TimeoutError');
   }
   const json = JSON.parse(text) as { result?: T; error?: { message: string; data?: unknown } };
   if (json.error) throw new KodiError('rpc', `${method}: ${json.error.message}`);

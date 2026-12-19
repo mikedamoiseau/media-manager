@@ -42,7 +42,12 @@ function viaCurl(url: string, body: string, opts: PostOptions): Promise<string> 
   return new Promise((resolve, reject) => {
     const child = execFile('/usr/bin/curl', args, { maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
       // Never surface err.message: it contains the full command line, password included.
-      if (err) return reject(new Error(stderr.trim().split('\n')[0] || `curl exited with code ${err.code ?? '?'}`));
+      if (err) {
+        const e = new Error(stderr.trim().split('\n')[0] || `curl exited with code ${err.code ?? '?'}`);
+        // curl's "operation timed out", named as fetch names its own.
+        if (err.code === 28) e.name = 'TimeoutError';
+        return reject(e);
+      }
       const nl = stdout.lastIndexOf('\n');
       const status = Number(stdout.slice(nl + 1));
       if (status < 200 || status >= 300) return reject(new HttpError(status, `HTTP ${status}`));

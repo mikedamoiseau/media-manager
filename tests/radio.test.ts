@@ -169,3 +169,25 @@ test("a TV whose kids view can't be read lists nothing", async () => {
   t.kodi.invalid.add('XBMC.GetInfoBooleans');
   assert.equal(await radioStations(t.cfg), 'kids_unknown');
 });
+
+test('a station slow to open: starting, not "the TV is unreachable" (Kodi answers once the stream opened)', async () => {
+  using t = await tv();
+  const { kodiCall, KodiError } = await import('../server/kodi.ts');
+  const failing = (e: Error): typeof kodiCall => async (cfg, method, params, ms) => {
+    if (method === 'Player.Open') throw e;
+    return kodiCall(cfg, method, params, ms);
+  };
+  const want = { name: 'Info', number: 2, group: 'France' };
+  assert.equal(await startStation(t.cfg, want, failing(new KodiError('unreachable', 'timed out', true))), 'starting');
+  await assert.rejects(startStation(t.cfg, want, failing(new KodiError('unreachable', 'refused'))), /refused/, 'any other failure is one');
+});
+
+test('a Kodi call that times out says so; a TV that drops the call does not', async () => {
+  using t = await tv();
+  const { kodiCall } = await import('../server/kodi.ts');
+  t.kodi.hold.until = new Promise(() => {});
+  await assert.rejects(kodiCall(t.cfg, 'JSONRPC.Ping', undefined, 300), (e: { code: string; timedOut?: boolean }) => e.code === 'unreachable' && e.timedOut === true);
+  t.kodi.hold.until = undefined;
+  t.kodi.down.now = true;
+  await assert.rejects(kodiCall(t.cfg, 'JSONRPC.Ping', undefined, 300), (e: { code: string; timedOut?: boolean }) => e.code === 'unreachable' && !e.timedOut);
+});
